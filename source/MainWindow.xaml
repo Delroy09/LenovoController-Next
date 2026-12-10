@@ -6,7 +6,9 @@
         xmlns:local="clr-namespace:LenovoController"
         mc:Ignorable="d"
         Title="Lenovo Controller" SizeToContent="WidthAndHeight" ResizeMode="CanMinimize" x:Name="mainWindow"
-        FontSize="14">
+        FontSize="14"
+        Background="{DynamicResource WindowBackgroundBrush}"
+        Foreground="{DynamicResource PrimaryTextBrush}">
     <StackPanel Margin="15">
         <Grid>
             <Grid.RowDefinitions>

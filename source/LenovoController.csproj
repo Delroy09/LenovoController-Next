@@ -70,6 +70,15 @@
     <Compile Include="Features\OverDriveFeature.cs" />
     <Compile Include="Features\TouchpadLockFeature.cs" />
     <Compile Include="Providers\DriverProvider.cs" />
+    <Compile Include="ThemeManager.cs" />
+    <Page Include="Themes\DarkTheme.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Themes\LightTheme.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
     <Page Include="MainWindow.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>

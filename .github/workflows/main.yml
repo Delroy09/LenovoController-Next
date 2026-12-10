@@ -3,30 +3,25 @@ name: CI
 on:
   push:
     branches: [master]
-  pull_request:
-    branches: [master]
+  workflow_dispatch:
 
 jobs:
   build:
-    runs-on: [windows-2019]
+    runs-on: windows-latest
 
     steps:
-      - name: Add msbuild to PATH
-        uses: microsoft/setup-msbuild@v1.0.2
-
       - name: Checkout
-        if: success()
-        uses: actions/checkout@v2
-        with:
-          token: ${{ secrets.API_GITHUB_TOKEN }}
+        uses: actions/checkout@v4
 
-      - name: Release
-        if: success()
-        uses: cycjimmy/semantic-release-action@v2.3.0
+      - name: Add msbuild to PATH
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Build release archive
+        run: pwsh -File build.ps1
+
+      - name: Upload release archive
+        uses: actions/upload-artifact@v4
         with:
-          extra_plugins: |
-            @semantic-release/exec@5.0.0
-            @semantic-release/git@9.0.0
-            @google/semantic-release-replace-plugin@1.0.0
-        env:
-          GITHUB_TOKEN: ${{ secrets.API_GITHUB_TOKEN }}
+          name: LenovoController-Release
+          path: LenovoController.zip
+          if-no-files-found: error

@@ -10,6 +10,25 @@ namespace LenovoController
     /// </summary>
     public partial class App : Application
     {
+        private ThemeManager _themeManager;
+
+        protected override void OnStartup(StartupEventArgs e)
+        {
+            _themeManager = new ThemeManager();
+            base.OnStartup(e);
+        }
+
+        protected override void OnExit(ExitEventArgs e)
+        {
+            if (_themeManager != null)
+            {
+                _themeManager.Dispose();
+                _themeManager = null;
+            }
+
+            base.OnExit(e);
+        }
+
         private void Application_DispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
         {
             var errorText = e.Exception.ToString();

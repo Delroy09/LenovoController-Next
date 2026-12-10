@@ -22,6 +22,12 @@ namespace LenovoController
         private readonly OverDriveFeature _overDriveFeature = new OverDriveFeature();
         private readonly TouchpadLockFeature _touchpadLockFeature = new TouchpadLockFeature();
 
+        protected override void OnSourceInitialized(EventArgs e)
+        {
+            base.OnSourceInitialized(e);
+            ThemeManager.ApplyWindowTitleBarTheme(this);
+        }
+
         public MainWindow()
         {
             InitializeComponent();
