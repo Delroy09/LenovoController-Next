@@ -1,27 +1,39 @@
+cat << 'EOF' > .github/workflows/main.yml
 name: CI
 
 on:
   push:
     branches: [master]
+    tags: ['v*']
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: windows-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Add msbuild to PATH
-        uses: microsoft/setup-msbuild@v2
+        uses: microsoft/setup-msbuild@v3
 
       - name: Build release archive
         run: pwsh -File build.ps1
 
-      - name: Upload release archive
-        uses: actions/upload-artifact@v4
-        with:
-          name: LenovoController-Release
-          path: LenovoController.zip
-          if-no-files-found: error
+      - name: Publish to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "latest" }
+          $title = if ($env:GITHUB_REF_TYPE -eq "tag") { "LenovoController-Next $tag" } else { "LenovoController-Next (Latest Build)" }
+
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag LenovoController.zip --clobber
+          } else {
+            gh release create $tag LenovoController.zip --title $title --generate-notes
+          }
+EOF
