@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
@@ -106,10 +107,11 @@ namespace LenovoController
             if (!_isHighContrast)
             {
                 string themeName = _isDarkMode ? "DarkTheme.xaml" : "LightTheme.xaml";
+                string assemblyName = Assembly.GetExecutingAssembly().GetName().Name;
                 nextTheme = new ResourceDictionary
                 {
                     Source = new Uri(
-                        "/LenovoController;component/Themes/" + themeName,
+                        "/" + assemblyName + ";component/Themes/" + themeName,
                         UriKind.Relative)
                 };
             }

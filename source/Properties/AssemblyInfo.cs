@@ -5,11 +5,11 @@ using System.Windows;
 // General Information about an assembly is controlled through the following
 // set of attributes. Change these attribute values to modify the information
 // associated with an assembly.
-[assembly: AssemblyTitle("LenovoController")]
+[assembly: AssemblyTitle("LenovoController-Next")]
 [assembly: AssemblyDescription("A lightweight alternative to Lenovo Vantage")]
 [assembly: AssemblyConfiguration("")]
 [assembly: AssemblyCompany("ViRb3")]
-[assembly: AssemblyProduct("LenovoController")]
+[assembly: AssemblyProduct("LenovoController-Next")]
 [assembly: AssemblyCopyright("Copyright © ViRb3 2020")]
 [assembly: AssemblyTrademark("")]
 [assembly: AssemblyCulture("")]
@@ -39,4 +39,5 @@ using System.Windows;
 )]
 
 
-[assembly: AssemblyVersion("1.0.7")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]

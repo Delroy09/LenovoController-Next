@@ -2,14 +2,19 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#F3F3F3" />
     <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF" />
-    <SolidColorBrush x:Key="ControlBackgroundBrush" Color="#FAFAFA" />
+    <SolidColorBrush x:Key="BorderBrush" Color="#CFCFCF" />
+    <SolidColorBrush x:Key="InputBackgroundBrush" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="ControlBorderBrush" Color="#6B6B6B" />
+    <SolidColorBrush x:Key="ControlHoverBorderBrush" Color="#222222" />
+    <SolidColorBrush x:Key="ControlBackgroundBrush" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="ButtonBorderBrush" Color="#BDBDBD" />
     <SolidColorBrush x:Key="ControlHoverBrush" Color="#EAEAEA" />
     <SolidColorBrush x:Key="ControlPressedBrush" Color="#DCDCDC" />
-    <SolidColorBrush x:Key="DisabledControlBackgroundBrush" Color="#EEEEEE" />
-    <SolidColorBrush x:Key="BorderBrush" Color="#D6D6D6" />
-    <SolidColorBrush x:Key="DisabledBorderBrush" Color="#E0E0E0" />
+    <SolidColorBrush x:Key="DisabledControlBackgroundBrush" Color="#EFEFEF" />
+    <SolidColorBrush x:Key="DisabledBorderBrush" Color="#C8C8C8" />
+    <SolidColorBrush x:Key="HeaderTextBrush" Color="#111111" />
     <SolidColorBrush x:Key="PrimaryTextBrush" Color="#1A1A1A" />
-    <SolidColorBrush x:Key="DisabledTextBrush" Color="#999999" />
+    <SolidColorBrush x:Key="DisabledTextBrush" Color="#767676" />
     <SolidColorBrush x:Key="AccentBrush" Color="#0067C0" />
     <SolidColorBrush x:Key="CheckMarkBrush" Color="#FFFFFF" />
 
@@ -30,7 +35,9 @@
                         <DockPanel LastChildFill="True">
                             <ContentPresenter ContentSource="Header"
                                               RecognizesAccessKey="True"
-                                              Margin="0,0,0,6"
+                                              TextElement.FontWeight="SemiBold"
+                                              TextElement.Foreground="{DynamicResource HeaderTextBrush}"
+                                              Margin="0,0,0,8"
                                               DockPanel.Dock="Top" />
                             <ContentPresenter ContentSource="Content" />
                         </DockPanel>
@@ -56,9 +63,9 @@
                         <BulletDecorator.Bullet>
                             <Grid Width="16" Height="16" VerticalAlignment="Center">
                                 <Ellipse x:Name="Indicator"
-                                         Fill="{DynamicResource ControlBackgroundBrush}"
-                                         Stroke="{DynamicResource BorderBrush}"
-                                         StrokeThickness="1.2" />
+                                         Fill="{DynamicResource InputBackgroundBrush}"
+                                         Stroke="{DynamicResource ControlBorderBrush}"
+                                         StrokeThickness="1" />
                                 <Ellipse x:Name="Dot"
                                          Width="8"
                                          Height="8"
@@ -75,7 +82,7 @@
                     </BulletDecorator>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Indicator" Property="Fill" Value="{DynamicResource ControlHoverBrush}" />
+                            <Setter TargetName="Indicator" Property="Stroke" Value="{DynamicResource ControlHoverBorderBrush}" />
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="Indicator" Property="Fill" Value="{DynamicResource ControlPressedBrush}" />
@@ -83,6 +90,7 @@
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="Dot" Property="Visibility" Value="Visible" />
                             <Setter TargetName="Indicator" Property="Stroke" Value="{DynamicResource AccentBrush}" />
+                            <Setter TargetName="Indicator" Property="StrokeThickness" Value="2" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Foreground" Value="{DynamicResource DisabledTextBrush}" />
@@ -107,9 +115,10 @@
                             <Border x:Name="Indicator"
                                     Width="16"
                                     Height="16"
-                                    Background="{DynamicResource ControlBackgroundBrush}"
-                                    BorderBrush="{DynamicResource BorderBrush}"
+                                    Background="{DynamicResource InputBackgroundBrush}"
+                                    BorderBrush="{DynamicResource ControlBorderBrush}"
                                     BorderThickness="1"
+                                    SnapsToDevicePixels="True"
                                     CornerRadius="3">
                                 <Path x:Name="CheckMark"
                                       Data="M 3,8 L 6.5,11 L 13,4"
@@ -128,7 +137,7 @@
                     </BulletDecorator>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Indicator" Property="Background" Value="{DynamicResource ControlHoverBrush}" />
+                            <Setter TargetName="Indicator" Property="BorderBrush" Value="{DynamicResource ControlHoverBorderBrush}" />
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="Indicator" Property="Background" Value="{DynamicResource ControlPressedBrush}" />
@@ -153,8 +162,9 @@
     <Style TargetType="{x:Type Button}">
         <Setter Property="Background" Value="{DynamicResource ControlBackgroundBrush}" />
         <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type Button}">
@@ -162,6 +172,7 @@
                             Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
+                            SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"
                             CornerRadius="4">
                         <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                           VerticalAlignment="{TemplateBinding VerticalContentAlignment}"

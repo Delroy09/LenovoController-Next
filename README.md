@@ -26,10 +26,8 @@ While this program is made with best efforts to be safe, stable, and support all
 ## Features
 
 - No Ads or telemetry
-- Use way less RAM and system resources than Vantage
-- A Dark Mode Finally!
-
-## Contribution
+- Uses less resources than vantage
+- Finally a Dark Mode!
 
 ## Contributing
 

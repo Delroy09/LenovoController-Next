@@ -31,7 +31,7 @@ jobs:
 
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag LenovoController.zip --clobber
+            gh release upload $tag LenovoController-Next.zip --clobber
           } else {
-            gh release create $tag LenovoController.zip --title $title --generate-notes
+            gh release create $tag LenovoController-Next.zip --title $title --generate-notes
           }
