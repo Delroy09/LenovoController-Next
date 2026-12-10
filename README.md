@@ -16,35 +16,25 @@
 
 - Legion 7 2020
 - Ideapad 510S-14ISK
+- Lenovo LOQ Gen 9
+- Ideapad Gaming 3
 
-## Disclaimer
+## Disclaimer ⚠️
 
 While this program is made with best efforts to be safe, stable, and support all Lenovo laptops, I cannot guarantee that it won't break something on your device. Use it at your own risk.
 
 ## Features
 
-### Minimalistic interface
+- No Ads or telemetry
+- Use way less RAM and system resources than Vantage
+- A Dark Mode Finally!
 
-![LenovoController interface](assets/3.png)
+## Contribution
 
-### Light on RAM
+## Contributing
 
-| Lenovo Vantage (253 MB) | LenovoController (16 MB) |
-| --- | --- |
-| ![Lenovo Vantage memory usage](assets/1.png) | ![LenovoController memory usage](assets/2.png) |
+Contributions are welcome. Bug reports, documentation improvements, and focused pull requests are appreciated.
 
-### No telemetry, ads, or any other bloat
+When reporting a bug, include your Lenovo model, Windows version, and steps to reproduce it. For hardware-related changes, describe the device and driver setup you tested.
 
-[Reddit discussion about Vantage](https://www.reddit.com/r/Lenovo/comments/iabq0q/bloat_lenovo_vantage_now_pushing_snake_oil/)
-
-### Works without UWP, the Microsoft Store, or any internet at all
-
-May even support Windows 7 if the drivers are the same
-
-## Dolby and microphone controls
-
-You can use the official apps:
-
-- [Dolby Atmos for Gaming](https://www.microsoft.com/store/productId/9N00HQPF5RJ6) (Dolby)
-- [Smart Microphone Setting](https://www.microsoft.com/store/productId/9PMHKXF40N04) (microphone controls)
-- [Realtek Audio Console](https://www.microsoft.com/store/productId/9P2B8MCSVPLN) (speaker and microphone controls)
+Please keep changes compatible with .NET Framework 4.7.2 and C# 7.3, avoid adding NuGet dependencies, and explain what you tested in your pull request.
