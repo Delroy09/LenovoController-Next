@@ -1,6 +1,16 @@
-# Lenovo Controller
+# LenovoController-Next
 
 > A lightweight alternative to Lenovo Vantage
+
+> An active fork of the archived [ViRb3/LenovoController](https://github.com/ViRb3/LenovoController) repository, maintained at [Delroy09/LenovoController-Next](https://github.com/Delroy09/LenovoController-Next).
+
+---
+
+## What's New in -Next
+
+- **Automatic Windows theme detection:** Light and Dark modes switch live, including native dark title bar support. Windows High Contrast is respected.
+- **Unchanged core functionality:** No changes to hardware, driver, or WMI functionality, and no added dependencies.
+- **Updated build workflow:** GitHub Actions builds on `windows-latest` and uploads `LenovoController.zip` as an artifact.
 
 ## Tested laptops
 
@@ -13,29 +23,23 @@ While this program is made with best efforts to be safe, stable, and support all
 
 ## Features
 
-- ### Minimalistic interface
+### Minimalistic interface
 
-  ![](assets/3.png)
+![LenovoController interface](assets/3.png)
 
-- ### Light on RAM
+### Light on RAM
 
-    <table>
-    <tr>
-        <th>Lenovo Vantage (253MB)</th>
-        <th>LenovoController (16MB)</th>
-    </tr>
-        <tr>
-            <td><img src="assets/1.png"/></td>
-            <td><img src="assets/2.png"/></td>
-        </tr>
-    </table>
+| Lenovo Vantage (253 MB) | LenovoController (16 MB) |
+| --- | --- |
+| ![Lenovo Vantage memory usage](assets/1.png) | ![LenovoController memory usage](assets/2.png) |
 
-- ### No telemetry, ads, or any other bloat
+### No telemetry, ads, or any other bloat
 
-  [Reddit discussion about Vantage](https://www.reddit.com/r/Lenovo/comments/iabq0q/bloat_lenovo_vantage_now_pushing_snake_oil/)
+[Reddit discussion about Vantage](https://www.reddit.com/r/Lenovo/comments/iabq0q/bloat_lenovo_vantage_now_pushing_snake_oil/)
 
-- ### Works without UWP, the Microsoft Store, or any internet at all
-  May even support Windows 7 if the drivers are the same
+### Works without UWP, the Microsoft Store, or any internet at all
+
+May even support Windows 7 if the drivers are the same
 
 ## Dolby and microphone controls
 
