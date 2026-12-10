@@ -36,3 +36,7 @@ Contributions are welcome. Bug reports, documentation improvements, and focused 
 When reporting a bug, include your Lenovo model, Windows version, and steps to reproduce it. For hardware-related changes, describe the device and driver setup you tested.
 
 Please keep changes compatible with .NET Framework 4.7.2 and C# 7.3, avoid adding NuGet dependencies, and explain what you tested in your pull request.
+
+## License
+
+This fork remains available under the MIT License. See [LICENSE](LICENSE); the original copyright and permission notice are retained.
