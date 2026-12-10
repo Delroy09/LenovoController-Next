@@ -1,4 +1,3 @@
-cat << 'EOF' > .github/workflows/main.yml
 name: CI
 
 on:
@@ -36,4 +35,3 @@ jobs:
           } else {
             gh release create $tag LenovoController.zip --title $title --generate-notes
           }
-EOF
