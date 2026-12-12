@@ -106,7 +106,6 @@
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter Property="Foreground" Value="{DynamicResource SelectedTextBrush}" />
-                            <Setter Property="FontWeight" Value="SemiBold" />
                             <Setter TargetName="Dot" Property="Visibility" Value="Visible" />
                             <Setter TargetName="Indicator" Property="Stroke" Value="{DynamicResource AccentBrush}" />
                             <Setter TargetName="Indicator" Property="StrokeThickness" Value="2" />
@@ -173,7 +172,6 @@
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter Property="Foreground" Value="{DynamicResource SelectedTextBrush}" />
-                            <Setter Property="FontWeight" Value="SemiBold" />
                             <Setter TargetName="Indicator" Property="Background" Value="{DynamicResource AccentBrush}" />
                             <Setter TargetName="Indicator" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                             <Setter TargetName="CheckMark" Property="Visibility" Value="Visible" />

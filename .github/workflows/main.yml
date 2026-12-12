@@ -3,6 +3,9 @@ name: CI
 on:
   push:
     branches: [master]
+    paths-ignore:
+      - README.md
+      - LICENSE
   workflow_dispatch:
     inputs:
       bump:
@@ -108,54 +111,87 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          $version = "${{ steps.version.outputs.version }}"
           $tag = "${{ steps.version.outputs.tag }}"
           $prevTag = "${{ steps.version.outputs.prev_tag }}"
           $zipName = "LenovoController-Next-$tag.zip"
           $hash = (Get-FileHash -Path $zipName -Algorithm SHA256).Hash.ToLowerInvariant()
 
-          $notesArgs = @(
-            "api",
-            "repos/${{ github.repository }}/releases/generate-notes",
-            "-f", "tag_name=$tag",
-            "-f", "target_commitish=${{ github.sha }}",
-            "--jq", ".body"
-          )
-          if (-not [string]::IsNullOrWhiteSpace($prevTag)) {
-            $notesArgs += @("-f", "previous_tag_name=$prevTag")
+          function Get-ChangelogBullets {
+            param(
+              [string]$Content,
+              [string]$SectionName
+            )
+
+            $bullets = @()
+            $inSection = $false
+            $pattern = "^##\s+\[" + [regex]::Escape($SectionName) + "\](\s|$)"
+
+            foreach ($line in ($Content -split "`r?`n")) {
+              if ($line -match $pattern) {
+                $inSection = $true
+                continue
+              }
+              if ($inSection -and $line -match '^##\s+') {
+                break
+              }
+              if ($inSection -and $line -match '^\s*[-*]\s+(.+)$') {
+                $bullets += "- $($matches[1].Trim())"
+              }
+            }
+
+            return $bullets
           }
 
-          $generatedNotes = (& gh @notesArgs) -join "`n"
-          if ($LASTEXITCODE -ne 0) {
-            $generatedNotes = ""
+          $changeBullets = @()
+          if (Test-Path "CHANGELOG.md") {
+            $changelogContent = Get-Content -Path "CHANGELOG.md" -Raw -Encoding UTF8
+            $changeBullets = @(Get-ChangelogBullets -Content $changelogContent -SectionName $version)
+            if ($changeBullets.Count -eq 0) {
+              $changeBullets = @(Get-ChangelogBullets -Content $changelogContent -SectionName "Unreleased")
+            }
           }
 
-          if ($generatedNotes -match '(?m)^##\s+What''s Changed\b') {
-            $changelogSection = $generatedNotes.Trim()
-          } else {
+          if ($changeBullets.Count -eq 0) {
             $range = if (-not [string]::IsNullOrWhiteSpace($prevTag)) { "$prevTag..HEAD" } else { "HEAD" }
-            $commits = @(git log $range --no-merges --pretty=format:"* %s (%h)")
-            if ($LASTEXITCODE -ne 0 -or $commits.Count -eq 0) {
-              $commits = @("* Release $tag")
+            $subjects = @(git log $range --no-merges --pretty=format:"%s")
+            if ($LASTEXITCODE -eq 0) {
+              foreach ($subject in $subjects) {
+                if (-not [string]::IsNullOrWhiteSpace($subject) -and
+                    $subject -notmatch '(?i)^(docs|chore|ci|style|merge)|readme|workflow|license') {
+                  $changeBullets += "- $($subject.Trim())"
+                }
+              }
             }
-            $changelogSection = "## What's Changed`n" + ($commits -join "`n")
-            if (-not [string]::IsNullOrWhiteSpace($generatedNotes)) {
-              $changelogSection += "`n`n" + $generatedNotes.Trim()
-            }
+          }
+
+          if ($changeBullets.Count -eq 0) {
+            $changeBullets = @("- Maintenance and release packaging updates for $tag.")
           }
 
           $notesLines = @(
-            "## Download",
+            "### What's Changed",
+            ""
+          ) + $changeBullets + @(
+            "",
+            "### Download",
             "",
             'Download `' + $zipName + '`, extract the `LenovoController-Next` folder, and run `LenovoController-Next.exe` as administrator.',
             "",
-            "## Checksums (SHA-256)",
+            "### Checksum (SHA-256)",
             "",
             '```text',
             "$hash  $zipName",
-            '```',
-            "",
-            $changelogSection
+            '```'
           )
+
+          if (-not [string]::IsNullOrWhiteSpace($prevTag)) {
+            $notesLines += @(
+              "",
+              "**Full Changelog:** https://github.com/${{ github.repository }}/compare/$prevTag...$tag"
+            )
+          }
+
           Set-Content -Path "release-notes.md" -Value ($notesLines -join "`n") -Encoding UTF8
 
           gh release create $tag $zipName --title "LenovoController-Next $tag" --notes-file release-notes.md --target "${{ github.sha }}" --latest

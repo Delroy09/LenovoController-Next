@@ -7,9 +7,9 @@
     <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF" po:Freeze="True" />
     <SolidColorBrush x:Key="BorderBrush" Color="#D6D6D6" po:Freeze="True" />
     <SolidColorBrush x:Key="DividerBrush" Color="#E8E8E8" po:Freeze="True" />
-    <SolidColorBrush x:Key="InputBackgroundBrush" Color="#F6F6F6" po:Freeze="True" />
+    <SolidColorBrush x:Key="InputBackgroundBrush" Color="#FFFFFF" po:Freeze="True" />
     <SolidColorBrush x:Key="ControlBorderBrush" Color="#767676" po:Freeze="True" />
-    <SolidColorBrush x:Key="ControlHoverBorderBrush" Color="#444444" po:Freeze="True" />
+    <SolidColorBrush x:Key="ControlHoverBorderBrush" Color="#333333" po:Freeze="True" />
     <SolidColorBrush x:Key="RowHoverBrush" Color="#F2F2F2" po:Freeze="True" />
     <SolidColorBrush x:Key="ControlBackgroundBrush" Color="#FFFFFF" po:Freeze="True" />
     <SolidColorBrush x:Key="ButtonBorderBrush" Color="#C6C6C6" po:Freeze="True" />
@@ -82,9 +82,9 @@
                                              Stroke="{DynamicResource ControlBorderBrush}"
                                              StrokeThickness="1" />
                                     <Ellipse x:Name="Dot"
-                                             Width="7"
-                                             Height="7"
-                                             Fill="{DynamicResource CheckMarkBrush}"
+                                             Width="6"
+                                             Height="6"
+                                             Fill="{DynamicResource AccentBrush}"
                                              Visibility="Collapsed" />
                                 </Grid>
                             </BulletDecorator.Bullet>
@@ -98,7 +98,6 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="RowBorder" Property="Background" Value="{DynamicResource RowHoverBrush}" />
                             <Setter TargetName="Indicator" Property="Stroke" Value="{DynamicResource ControlHoverBorderBrush}" />
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
@@ -106,14 +105,10 @@
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter Property="Foreground" Value="{DynamicResource SelectedTextBrush}" />
-                            <Setter Property="FontWeight" Value="SemiBold" />
                             <Setter TargetName="Dot" Property="Visibility" Value="Visible" />
-                            <Setter TargetName="Indicator" Property="Fill" Value="{DynamicResource AccentBrush}" />
                             <Setter TargetName="Indicator" Property="Stroke" Value="{DynamicResource AccentBrush}" />
-                            <Setter TargetName="Indicator" Property="StrokeThickness" Value="1" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
-                            <Setter TargetName="RowBorder" Property="Background" Value="Transparent" />
                             <Setter Property="Foreground" Value="{DynamicResource DisabledTextBrush}" />
                             <Setter TargetName="Indicator" Property="Fill" Value="{DynamicResource DisabledControlBackgroundBrush}" />
                             <Setter TargetName="Indicator" Property="Stroke" Value="{DynamicResource DisabledBorderBrush}" />
@@ -166,7 +161,6 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="RowBorder" Property="Background" Value="{DynamicResource RowHoverBrush}" />
                             <Setter TargetName="Indicator" Property="BorderBrush" Value="{DynamicResource ControlHoverBorderBrush}" />
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
@@ -174,13 +168,11 @@
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter Property="Foreground" Value="{DynamicResource SelectedTextBrush}" />
-                            <Setter Property="FontWeight" Value="SemiBold" />
                             <Setter TargetName="Indicator" Property="Background" Value="{DynamicResource AccentBrush}" />
                             <Setter TargetName="Indicator" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                             <Setter TargetName="CheckMark" Property="Visibility" Value="Visible" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
-                            <Setter TargetName="RowBorder" Property="Background" Value="Transparent" />
                             <Setter Property="Foreground" Value="{DynamicResource DisabledTextBrush}" />
                             <Setter TargetName="Indicator" Property="Background" Value="{DynamicResource DisabledControlBackgroundBrush}" />
                             <Setter TargetName="Indicator" Property="BorderBrush" Value="{DynamicResource DisabledBorderBrush}" />
