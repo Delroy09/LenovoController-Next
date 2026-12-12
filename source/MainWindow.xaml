@@ -27,7 +27,7 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <GroupBox Grid.Row="0" Grid.Column="0" Header="Battery mode" Margin="0,0,5,0">
+            <GroupBox Grid.Row="0" Grid.Column="0" Header="Battery mode" Margin="0,0,8,8">
                 <StackPanel Margin="5,5,20,5" Orientation="Vertical">
                     <RadioButton Margin="0,0,0,5" x:Name="radioConservation" Content="Conservation"
                                  HorizontalAlignment="Left" VerticalAlignment="Top" Checked="radioBattery_Checked"
@@ -41,7 +41,7 @@
                 </StackPanel>
             </GroupBox>
 
-            <GroupBox Grid.Row="0" Grid.Column="1" Header="Always on USB" Margin="0">
+            <GroupBox Grid.Row="0" Grid.Column="1" Header="Always on USB" Margin="0,0,0,8">
                 <StackPanel Margin="5,5,20,5" Orientation="Vertical">
                     <RadioButton Margin="0,0,0,5" x:Name="radioAlwaysOnUsbOff" Content="Off" HorizontalAlignment="Left"
                                  VerticalAlignment="Top" Checked="radioAlwaysOnUsb_Checked"
@@ -55,7 +55,7 @@
                 </StackPanel>
             </GroupBox>
 
-            <GroupBox Grid.Row="1" Grid.Column="0" Header="Power mode" Margin="0,0,5,0">
+            <GroupBox Grid.Row="1" Grid.Column="0" Header="Power mode" Margin="0,0,8,0">
                 <StackPanel Margin="5,5,20,5" Orientation="Vertical">
                     <RadioButton Margin="0,0,0,5" x:Name="radioQuiet" Content="Quiet" HorizontalAlignment="Left"
                                  VerticalAlignment="Top" Checked="radioPowerMode_Checked"

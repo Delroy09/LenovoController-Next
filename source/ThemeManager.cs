@@ -16,6 +16,8 @@ namespace LenovoController
 
         private static bool _isDarkMode;
         private static bool _isHighContrast;
+        private static ResourceDictionary _darkThemeDictionary;
+        private static ResourceDictionary _lightThemeDictionary;
 
         private readonly Application _application;
         private ResourceDictionary _activeThemeDictionary;
@@ -95,6 +97,31 @@ namespace LenovoController
                 new Action(ApplyTheme));
         }
 
+        private static ResourceDictionary GetThemeDictionary(bool isDarkMode)
+        {
+            if (isDarkMode)
+            {
+                if (_darkThemeDictionary == null)
+                    _darkThemeDictionary = LoadThemeDictionary("DarkTheme.xaml");
+                return _darkThemeDictionary;
+            }
+
+            if (_lightThemeDictionary == null)
+                _lightThemeDictionary = LoadThemeDictionary("LightTheme.xaml");
+            return _lightThemeDictionary;
+        }
+
+        private static ResourceDictionary LoadThemeDictionary(string themeName)
+        {
+            string assemblyName = Assembly.GetExecutingAssembly().GetName().Name;
+            return new ResourceDictionary
+            {
+                Source = new Uri(
+                    "/" + assemblyName + ";component/Themes/" + themeName,
+                    UriKind.Relative)
+            };
+        }
+
         private void ApplyTheme()
         {
             if (_isDisposed)
@@ -103,29 +130,21 @@ namespace LenovoController
             _isDarkMode = IsDarkModePreference();
             _isHighContrast = SystemParameters.HighContrast;
 
-            ResourceDictionary nextTheme = null;
-            if (!_isHighContrast)
+            ResourceDictionary nextTheme = _isHighContrast ? null : GetThemeDictionary(_isDarkMode);
+
+            if (!ReferenceEquals(_activeThemeDictionary, nextTheme))
             {
-                string themeName = _isDarkMode ? "DarkTheme.xaml" : "LightTheme.xaml";
-                string assemblyName = Assembly.GetExecutingAssembly().GetName().Name;
-                nextTheme = new ResourceDictionary
+                if (_activeThemeDictionary != null)
                 {
-                    Source = new Uri(
-                        "/" + assemblyName + ";component/Themes/" + themeName,
-                        UriKind.Relative)
-                };
-            }
+                    _application.Resources.MergedDictionaries.Remove(_activeThemeDictionary);
+                    _activeThemeDictionary = null;
+                }
 
-            if (_activeThemeDictionary != null)
-            {
-                _application.Resources.MergedDictionaries.Remove(_activeThemeDictionary);
-                _activeThemeDictionary = null;
-            }
-
-            if (nextTheme != null)
-            {
-                _application.Resources.MergedDictionaries.Add(nextTheme);
-                _activeThemeDictionary = nextTheme;
+                if (nextTheme != null)
+                {
+                    _application.Resources.MergedDictionaries.Add(nextTheme);
+                    _activeThemeDictionary = nextTheme;
+                }
             }
 
             foreach (Window window in _application.Windows)
