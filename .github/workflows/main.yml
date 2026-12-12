@@ -3,8 +3,17 @@ name: CI
 on:
   push:
     branches: [master]
-    tags: ['v*']
   workflow_dispatch:
+    inputs:
+      bump:
+        description: Version increment type
+        required: true
+        default: patch
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
 
 jobs:
   build:
@@ -15,23 +24,141 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Calculate next version
+        id: version
+        shell: pwsh
+        run: |
+          $bump = "${{ inputs.bump }}"
+          if ([string]::IsNullOrWhiteSpace($bump)) {
+            $bump = "patch"
+          }
+
+          $tags = @(git tag --list "v[0-9]*.[0-9]*.[0-9]*" --sort=-v:refname)
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+
+          $latestTag = $null
+          $latestVersion = $null
+          foreach ($candidate in $tags) {
+            if ($candidate -match '^v(\d+)\.(\d+)\.(\d+)$') {
+              $parsed = [version]::new([int]$matches[1], [int]$matches[2], [int]$matches[3])
+              if ($null -eq $latestVersion -or $parsed -gt $latestVersion) {
+                $latestVersion = $parsed
+                $latestTag = $candidate
+              }
+            }
+          }
+
+          if ($null -eq $latestVersion) {
+            $nextVersion = "1.1.0"
+            $prevTag = ""
+          } else {
+            $major = $latestVersion.Major
+            $minor = $latestVersion.Minor
+            $patch = $latestVersion.Build
+
+            switch ($bump) {
+              "major" {
+                $major += 1
+                $minor = 0
+                $patch = 0
+              }
+              "minor" {
+                $minor += 1
+                $patch = 0
+              }
+              default {
+                $patch += 1
+              }
+            }
+
+            $nextVersion = "$major.$minor.$patch"
+            $prevTag = $latestTag
+          }
+
+          $nextTag = "v$nextVersion"
+          "version=$nextVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding UTF8 -Append
+          "tag=$nextTag" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding UTF8 -Append
+          "prev_tag=$prevTag" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding UTF8 -Append
+          Write-Host "Resolved next release: $nextTag (previous: '$prevTag', bump: $bump)"
+
+      - name: Stamp AssemblyInfo version
+        shell: pwsh
+        run: |
+          $assemblyVersion = "${{ steps.version.outputs.version }}.0"
+          $path = "source/Properties/AssemblyInfo.cs"
+          $content = Get-Content -Path $path -Raw -Encoding UTF8
+          $content = $content -replace '\[assembly:\s*AssemblyVersion\("[^"]+"\)', "[assembly: AssemblyVersion(`"$assemblyVersion`")"
+          $content = $content -replace '\[assembly:\s*AssemblyFileVersion\("[^"]+"\)', "[assembly: AssemblyFileVersion(`"$assemblyVersion`")"
+          Set-Content -Path $path -Value $content -NoNewline -Encoding UTF8
 
       - name: Add msbuild to PATH
         uses: microsoft/setup-msbuild@v3
 
       - name: Build release archive
-        run: pwsh -File build.ps1
+        shell: pwsh
+        run: pwsh -File build.ps1 -Version "${{ steps.version.outputs.tag }}"
 
-      - name: Publish to GitHub Releases
+      - name: Publish GitHub Release
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "latest" }
-          $title = if ($env:GITHUB_REF_TYPE -eq "tag") { "LenovoController-Next $tag" } else { "LenovoController-Next (Latest Build)" }
+          $tag = "${{ steps.version.outputs.tag }}"
+          $prevTag = "${{ steps.version.outputs.prev_tag }}"
+          $zipName = "LenovoController-Next-$tag.zip"
+          $hash = (Get-FileHash -Path $zipName -Algorithm SHA256).Hash.ToLowerInvariant()
 
-          gh release view $tag *> $null
-          if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag LenovoController-Next.zip --clobber
+          $notesArgs = @(
+            "api",
+            "repos/${{ github.repository }}/releases/generate-notes",
+            "-f", "tag_name=$tag",
+            "-f", "target_commitish=${{ github.sha }}",
+            "--jq", ".body"
+          )
+          if (-not [string]::IsNullOrWhiteSpace($prevTag)) {
+            $notesArgs += @("-f", "previous_tag_name=$prevTag")
+          }
+
+          $generatedNotes = (& gh @notesArgs) -join "`n"
+          if ($LASTEXITCODE -ne 0) {
+            $generatedNotes = ""
+          }
+
+          if ($generatedNotes -match '(?m)^##\s+What''s Changed\b') {
+            $changelogSection = $generatedNotes.Trim()
           } else {
-            gh release create $tag LenovoController-Next.zip --title $title --generate-notes
+            $range = if (-not [string]::IsNullOrWhiteSpace($prevTag)) { "$prevTag..HEAD" } else { "HEAD" }
+            $commits = @(git log $range --no-merges --pretty=format:"* %s (%h)")
+            if ($LASTEXITCODE -ne 0 -or $commits.Count -eq 0) {
+              $commits = @("* Release $tag")
+            }
+            $changelogSection = "## What's Changed`n" + ($commits -join "`n")
+            if (-not [string]::IsNullOrWhiteSpace($generatedNotes)) {
+              $changelogSection += "`n`n" + $generatedNotes.Trim()
+            }
+          }
+
+          $notesLines = @(
+            "## Download",
+            "",
+            'Download `' + $zipName + '`, extract the `LenovoController-Next` folder, and run `LenovoController-Next.exe` as administrator.',
+            "",
+            "## Checksums (SHA-256)",
+            "",
+            '```text',
+            "$hash  $zipName",
+            '```',
+            "",
+            $changelogSection
+          )
+          Set-Content -Path "release-notes.md" -Value ($notesLines -join "`n") -Encoding UTF8
+
+          gh release create $tag $zipName --title "LenovoController-Next $tag" --notes-file release-notes.md --target "${{ github.sha }}" --latest
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
           }

@@ -3,16 +3,16 @@
                     xmlns:po="http://schemas.microsoft.com/winfx/2006/xaml/presentation/options"
                     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
                     mc:Ignorable="po">
-    <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#EAEAEA" po:Freeze="True" />
+    <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#F3F3F3" po:Freeze="True" />
     <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF" po:Freeze="True" />
-    <SolidColorBrush x:Key="BorderBrush" Color="#BEBEBE" po:Freeze="True" />
-    <SolidColorBrush x:Key="DividerBrush" Color="#E2E2E2" po:Freeze="True" />
-    <SolidColorBrush x:Key="InputBackgroundBrush" Color="#FFFFFF" po:Freeze="True" />
-    <SolidColorBrush x:Key="ControlBorderBrush" Color="#595959" po:Freeze="True" />
-    <SolidColorBrush x:Key="ControlHoverBorderBrush" Color="#111111" po:Freeze="True" />
-    <SolidColorBrush x:Key="RowHoverBrush" Color="#F0F4F8" po:Freeze="True" />
+    <SolidColorBrush x:Key="BorderBrush" Color="#D6D6D6" po:Freeze="True" />
+    <SolidColorBrush x:Key="DividerBrush" Color="#E8E8E8" po:Freeze="True" />
+    <SolidColorBrush x:Key="InputBackgroundBrush" Color="#F6F6F6" po:Freeze="True" />
+    <SolidColorBrush x:Key="ControlBorderBrush" Color="#767676" po:Freeze="True" />
+    <SolidColorBrush x:Key="ControlHoverBorderBrush" Color="#444444" po:Freeze="True" />
+    <SolidColorBrush x:Key="RowHoverBrush" Color="#F2F2F2" po:Freeze="True" />
     <SolidColorBrush x:Key="ControlBackgroundBrush" Color="#FFFFFF" po:Freeze="True" />
-    <SolidColorBrush x:Key="ButtonBorderBrush" Color="#ADADAD" po:Freeze="True" />
+    <SolidColorBrush x:Key="ButtonBorderBrush" Color="#C6C6C6" po:Freeze="True" />
     <SolidColorBrush x:Key="ControlHoverBrush" Color="#E6E6E6" po:Freeze="True" />
     <SolidColorBrush x:Key="ControlPressedBrush" Color="#D6D6D6" po:Freeze="True" />
     <SolidColorBrush x:Key="DisabledControlBackgroundBrush" Color="#F0F0F0" po:Freeze="True" />
@@ -82,9 +82,9 @@
                                              Stroke="{DynamicResource ControlBorderBrush}"
                                              StrokeThickness="1" />
                                     <Ellipse x:Name="Dot"
-                                             Width="8"
-                                             Height="8"
-                                             Fill="{DynamicResource AccentBrush}"
+                                             Width="7"
+                                             Height="7"
+                                             Fill="{DynamicResource CheckMarkBrush}"
                                              Visibility="Collapsed" />
                                 </Grid>
                             </BulletDecorator.Bullet>
@@ -108,8 +108,9 @@
                             <Setter Property="Foreground" Value="{DynamicResource SelectedTextBrush}" />
                             <Setter Property="FontWeight" Value="SemiBold" />
                             <Setter TargetName="Dot" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="Indicator" Property="Fill" Value="{DynamicResource AccentBrush}" />
                             <Setter TargetName="Indicator" Property="Stroke" Value="{DynamicResource AccentBrush}" />
-                            <Setter TargetName="Indicator" Property="StrokeThickness" Value="2" />
+                            <Setter TargetName="Indicator" Property="StrokeThickness" Value="1" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter TargetName="RowBorder" Property="Background" Value="Transparent" />

@@ -1,0 +1,27 @@
+changelog:
+  categories:
+    - title: UI & Themes
+      labels:
+        - ui
+        - theme
+        - themes
+        - dark-mode
+        - design
+        - enhancement
+    - title: Build & CI
+      labels:
+        - ci
+        - build
+        - workflow
+        - workflows
+        - release
+        - dependencies
+    - title: Bug Fixes
+      labels:
+        - bug
+        - fix
+        - bugfix
+        - hotfix
+    - title: Other Changes
+      labels:
+        - "*"
