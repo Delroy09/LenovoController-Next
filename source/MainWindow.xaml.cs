@@ -1,8 +1,12 @@
 ﻿using System;
 using System.Diagnostics;
+using System.IO;
 using System.Reflection;
+using System.Security;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using Microsoft.Win32;
 using LenovoController.Features;
 
 namespace LenovoController
@@ -21,11 +25,73 @@ namespace LenovoController
         private readonly FnLockFeature _fnLockFeature = new FnLockFeature();
         private readonly OverDriveFeature _overDriveFeature = new OverDriveFeature();
         private readonly TouchpadLockFeature _touchpadLockFeature = new TouchpadLockFeature();
+        private AcPowerStatusMonitor _acPowerStatusMonitor;
+        private bool _autoSwitchEnabled;
+        private bool _autoRestorePending;
+        private bool _batteryFeatureAvailable;
+        private bool _powerMonitoringAvailable;
+        private bool _isSyncingBatteryUi;
+        private bool _isAutomationBusy;
+        private bool _manualBatteryChangeDuringAutomation;
+        private bool _reconcileAcAfterBusy;
+        private bool _isClosing;
+        private int _manualOverrideGeneration;
+        private int _reconcileGeneration;
+        private string _preferenceError;
+        private bool _preferenceWriteFailed;
+        private string _statusMessage;
+        private string _statusToolTip;
+
+        private const string AutoSwitchRegistryPath = @"Software\LenovoController-Next";
+        private const string AutoSwitchRegistryValue = "AutoSwitchBatteryOnAc";
+
+        private const string AutoSwitchToolTip =
+            "Switches Conservation to Normal when unplugged and restores Conservation when plugged back in. " +
+            "Requires LenovoController-Next to remain open; minimized is fine. Closing the app clears auto-restore " +
+            "and leaves Normal active when charging resumes. Manual changes always take priority.";
+        private const string AutoStatusToolTip =
+            "Switched from Conservation to Normal on unplug. Keep LenovoController-Next open (or minimized) " +
+            "to auto-restore Conservation on AC; closing the app leaves Normal active.";
 
         protected override void OnSourceInitialized(EventArgs e)
         {
             base.OnSourceInitialized(e);
             ThemeManager.ApplyWindowTitleBarTheme(this);
+
+            _acPowerStatusMonitor = new AcPowerStatusMonitor(Dispatcher);
+            _acPowerStatusMonitor.StatusChanged += AcPowerStatusMonitor_StatusChanged;
+            try
+            {
+                _acPowerStatusMonitor.Start(new System.Windows.Interop.WindowInteropHelper(this).Handle);
+                _powerMonitoringAvailable = true;
+                chkAutoBatterySwitch.IsEnabled = _batteryFeatureAvailable;
+            }
+            catch (Exception exception)
+            {
+                Trace.TraceError("Could not start AC power monitoring: {0}", exception);
+                _powerMonitoringAvailable = false;
+                _autoSwitchEnabled = false;
+                chkAutoBatterySwitch.IsChecked = false;
+                chkAutoBatterySwitch.IsEnabled = false;
+                SetStatusMessage("Auto-switch unavailable", exception.Message);
+            }
+        }
+
+        protected override void OnClosed(EventArgs e)
+        {
+            _isClosing = true;
+            _manualOverrideGeneration++;
+            _autoRestorePending = false;
+            _reconcileAcAfterBusy = false;
+
+            if (_acPowerStatusMonitor != null)
+            {
+                _acPowerStatusMonitor.StatusChanged -= AcPowerStatusMonitor_StatusChanged;
+                _acPowerStatusMonitor.Dispose();
+                _acPowerStatusMonitor = null;
+            }
+
+            base.OnClosed(e);
         }
 
         public MainWindow()
@@ -36,6 +102,9 @@ namespace LenovoController
             _powerModeButtons = new[] {radioQuiet, radioBalance, radioPerformance};
             _batteryButtons = new[] {radioConservation, radioNormalCharge, radioRapidCharge};
             _alwaysOnUsbButtons = new[] {radioAlwaysOnUsbOff, radioAlwaysOnUsbOnWhenSleeping, radioAlwaysOnUsbOnAlways};
+            _autoSwitchEnabled = ReadAutoSwitchPreference();
+            chkAutoBatterySwitch.IsChecked = _autoSwitchEnabled;
+            chkAutoBatterySwitch.ToolTip = AutoSwitchToolTip;
             Refresh();
         }
 
@@ -56,14 +125,13 @@ namespace LenovoController
 
         private void Refresh()
         {
+            RefreshBatteryState();
+
             var features = new[]
             {
                 new FeatureCheck(
                     () => _powerModeButtons[(int) _powerModeFeature.GetState()].IsChecked = true,
                     () => DisableControls(_powerModeButtons)),
-                new FeatureCheck(
-                    () => _batteryButtons[(int) _batteryFeature.GetState()].IsChecked = true,
-                    () => DisableControls(_batteryButtons)),
                 new FeatureCheck(
                     () => _alwaysOnUsbButtons[(int) _alwaysOnUsbFeature.GetState()].IsChecked = true,
                     () => DisableControls(_alwaysOnUsbButtons)),
@@ -92,10 +160,67 @@ namespace LenovoController
             }
         }
 
+        private void RefreshBatteryState()
+        {
+            if (_isAutomationBusy)
+                return;
+
+            try
+            {
+                BatteryState state = _batteryFeature.GetState();
+                _batteryFeatureAvailable = true;
+                SetControlsEnabled(_batteryButtons, true);
+                chkAutoBatterySwitch.IsEnabled = _powerMonitoringAvailable;
+                SetBatterySelection(state);
+
+                if (_autoRestorePending && state != BatteryState.Normal)
+                {
+                    _autoRestorePending = false;
+                    ClearStatusMessage();
+                }
+
+                if (_powerMonitoringAvailable)
+                    ClearStatusMessage();
+
+                UpdateAutoStatus();
+            }
+            catch (Exception exception)
+            {
+                Trace.TraceInformation("Could not refresh battery mode: " + exception);
+                _batteryFeatureAvailable = false;
+                _autoRestorePending = false;
+                SetControlsEnabled(_batteryButtons, false);
+                chkAutoBatterySwitch.IsEnabled = false;
+                ClearStatusMessage();
+                SetStatusMessage("Battery mode unavailable", exception.Message);
+                if (_acPowerStatusMonitor != null)
+                    _acPowerStatusMonitor.CancelPendingCheckAndRefreshBaseline();
+            }
+        }
+
         private void DisableControls(Control[] buttons)
         {
             foreach (var btn in buttons)
                 btn.IsEnabled = false;
+        }
+
+        private void SetControlsEnabled(Control[] controls, bool enabled)
+        {
+            foreach (Control control in controls)
+                control.IsEnabled = enabled;
+        }
+
+        private void SetBatterySelection(BatteryState state)
+        {
+            _isSyncingBatteryUi = true;
+            try
+            {
+                _batteryButtons[(int) state].IsChecked = true;
+            }
+            finally
+            {
+                _isSyncingBatteryUi = false;
+            }
         }
 
         private void btnRefresh_Click(object sender, RoutedEventArgs e)
@@ -110,7 +235,342 @@ namespace LenovoController
 
         private void radioBattery_Checked(object sender, RoutedEventArgs e)
         {
-            _batteryFeature.SetState((BatteryState) Array.IndexOf(_batteryButtons, sender));
+            if (_isSyncingBatteryUi)
+                return;
+
+            _manualOverrideGeneration++;
+            _manualBatteryChangeDuringAutomation = _isAutomationBusy;
+            _autoRestorePending = false;
+            ClearStatusMessage();
+            CancelPendingPowerReconciliation();
+
+            BatteryState requestedState = (BatteryState) Array.IndexOf(_batteryButtons, sender);
+            try
+            {
+                BatteryState currentState = _batteryFeature.GetState();
+                if (currentState != requestedState)
+                    _batteryFeature.SetState(requestedState);
+
+                _batteryFeatureAvailable = true;
+                UpdateAutoStatus();
+            }
+            catch (Exception exception)
+            {
+                Trace.TraceError("Could not set battery mode to {0}: {1}", requestedState, exception);
+                SetStatusMessage("Battery mode change failed", exception.Message);
+                TryRefreshBatterySelection();
+            }
+        }
+
+        private void radioBattery_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender != radioNormalCharge || !radioNormalCharge.IsChecked.GetValueOrDefault(false) ||
+                !_autoRestorePending)
+                return;
+
+            _manualOverrideGeneration++;
+            _manualBatteryChangeDuringAutomation = _isAutomationBusy;
+            _autoRestorePending = false;
+            ClearStatusMessage();
+            CancelPendingPowerReconciliation();
+            UpdateAutoStatus();
+        }
+
+        private void chkAutoBatterySwitch_Click(object sender, RoutedEventArgs e)
+        {
+            _manualOverrideGeneration++;
+            _autoSwitchEnabled = chkAutoBatterySwitch.IsChecked.GetValueOrDefault(false);
+            _autoRestorePending = false;
+            ClearStatusMessage();
+            CancelPendingPowerReconciliation();
+
+            try
+            {
+                SaveAutoSwitchPreference(_autoSwitchEnabled);
+                _preferenceError = null;
+                _preferenceWriteFailed = false;
+                UpdateAutoStatus();
+            }
+            catch (Exception exception) when (
+                exception is UnauthorizedAccessException ||
+                exception is SecurityException ||
+                exception is IOException ||
+                exception is ArgumentException ||
+                exception is ObjectDisposedException)
+            {
+                Trace.TraceError("Could not save the auto-switch preference: {0}", exception);
+                _preferenceError = exception.ToString();
+                _preferenceWriteFailed = true;
+                UpdateAutoStatus();
+            }
+        }
+
+        private bool ReadAutoSwitchPreference()
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(AutoSwitchRegistryPath))
+                {
+                    if (key == null)
+                        return false;
+
+                    object value = key.GetValue(AutoSwitchRegistryValue);
+                    if (value == null)
+                        return false;
+                    if (value is int)
+                        return (int) value != 0;
+
+                    Trace.TraceWarning("Auto-switch registry preference has an unexpected value type.");
+                    return false;
+                }
+            }
+            catch (Exception exception) when (
+                exception is UnauthorizedAccessException ||
+                exception is SecurityException ||
+                exception is IOException ||
+                exception is ArgumentException)
+            {
+                Trace.TraceError("Could not read the auto-switch preference: {0}", exception);
+                _preferenceError = exception.ToString();
+                _preferenceWriteFailed = false;
+                return false;
+            }
+        }
+
+        private static void SaveAutoSwitchPreference(bool enabled)
+        {
+            using (RegistryKey key = Registry.CurrentUser.CreateSubKey(AutoSwitchRegistryPath))
+            {
+                if (key == null)
+                    throw new IOException("Could not create the auto-switch registry key.");
+
+                key.SetValue(AutoSwitchRegistryValue, enabled ? 1 : 0, RegistryValueKind.DWord);
+            }
+        }
+
+        private void AcPowerStatusMonitor_StatusChanged(
+            object sender,
+            AcPowerStatusChangedEventArgs e)
+        {
+            if (!_autoSwitchEnabled || !_batteryFeatureAvailable || _isClosing)
+                return;
+
+            if (_isAutomationBusy)
+            {
+                _reconcileAcAfterBusy = true;
+                _reconcileGeneration = _manualOverrideGeneration;
+                return;
+            }
+
+            ProcessAcTransitionAsync(e.CurrentStatus, _manualOverrideGeneration);
+        }
+
+        private async void ProcessAcTransitionAsync(byte acStatus, int generation)
+        {
+            if (_isClosing || _isAutomationBusy || generation != _manualOverrideGeneration ||
+                !_autoSwitchEnabled || !_batteryFeatureAvailable)
+                return;
+
+            bool isUnplugTransition = acStatus == 0;
+            BatteryState expectedState = isUnplugTransition
+                ? BatteryState.Conservation
+                : BatteryState.Normal;
+            BatteryState targetState = isUnplugTransition
+                ? BatteryState.Normal
+                : BatteryState.Conservation;
+
+            if (!isUnplugTransition && !_autoRestorePending)
+                return;
+
+            _isAutomationBusy = true;
+            try
+            {
+                BatteryState currentState = _batteryFeature.GetState();
+                if (_isClosing || generation != _manualOverrideGeneration ||
+                    !_autoSwitchEnabled || !_batteryFeatureAvailable)
+                    return;
+
+                if (currentState != expectedState)
+                {
+                    if (!isUnplugTransition && _autoRestorePending)
+                    {
+                        _autoRestorePending = false;
+                        ClearStatusMessage();
+                    }
+
+                    return;
+                }
+
+                _batteryFeature.SetState(targetState);
+                await Task.Delay(AcPowerStatusMonitor.VerifyDelayMs);
+
+                if (_isClosing)
+                    return;
+
+                if (generation != _manualOverrideGeneration)
+                {
+                    if (!_manualBatteryChangeDuringAutomation)
+                        TryRefreshBatterySelection();
+                    return;
+                }
+
+                BatteryState verifiedState = _batteryFeature.GetState();
+                if (verifiedState != targetState)
+                {
+                    await Task.Delay(AcPowerStatusMonitor.VerifyRetryDelayMs);
+                    if (_isClosing)
+                        return;
+                    if (generation != _manualOverrideGeneration)
+                    {
+                        if (!_manualBatteryChangeDuringAutomation)
+                            TryRefreshBatterySelection();
+                        return;
+                    }
+
+                    verifiedState = _batteryFeature.GetState();
+                }
+
+                if (verifiedState == targetState)
+                {
+                    _batteryFeatureAvailable = true;
+                    SetBatterySelection(verifiedState);
+                    if (isUnplugTransition)
+                    {
+                        _autoRestorePending = true;
+                        ClearStatusMessage();
+                    }
+                    else
+                    {
+                        _autoRestorePending = false;
+                        ClearStatusMessage();
+                    }
+
+                    UpdateAutoStatus();
+                }
+                else
+                {
+                    _autoRestorePending = false;
+                    SetBatterySelection(verifiedState);
+                    SetStatusMessage(
+                        "Auto: Check mode",
+                        "The battery mode did not match the requested automatic change. Check the selected mode manually.");
+                }
+            }
+            catch (Exception exception)
+            {
+                Trace.TraceError(
+                    "Automatic battery mode change to {0} failed: {1}",
+                    targetState,
+                    exception);
+                _autoRestorePending = false;
+                SetStatusMessage(
+                    isUnplugTransition ? "Auto-switch failed" : "Auto-restore failed",
+                    exception.ToString());
+                TryRefreshBatterySelection();
+            }
+            finally
+            {
+                _isAutomationBusy = false;
+                _manualBatteryChangeDuringAutomation = false;
+                ScheduleDeferredAcReconciliation();
+            }
+        }
+
+        private void ScheduleDeferredAcReconciliation()
+        {
+            if (!_reconcileAcAfterBusy || _isClosing)
+                return;
+
+            int generation = _reconcileGeneration;
+            _reconcileAcAfterBusy = false;
+            if (generation != _manualOverrideGeneration || !_autoSwitchEnabled ||
+                !_batteryFeatureAvailable || _acPowerStatusMonitor == null)
+                return;
+
+            byte currentStatus;
+            if (!_acPowerStatusMonitor.TryGetCurrentStatus(out currentStatus) ||
+                (currentStatus != 0 && currentStatus != 1))
+                return;
+
+            Dispatcher.BeginInvoke(
+                new Action(() => ProcessAcTransitionAsync(currentStatus, generation)));
+        }
+
+        private void CancelPendingPowerReconciliation()
+        {
+            _reconcileAcAfterBusy = false;
+            if (_acPowerStatusMonitor != null)
+                _acPowerStatusMonitor.CancelPendingCheckAndRefreshBaseline();
+        }
+
+        private void TryRefreshBatterySelection()
+        {
+            if (_isClosing)
+                return;
+
+            try
+            {
+                BatteryState state = _batteryFeature.GetState();
+                _batteryFeatureAvailable = true;
+                SetControlsEnabled(_batteryButtons, true);
+                chkAutoBatterySwitch.IsEnabled = _powerMonitoringAvailable;
+                SetBatterySelection(state);
+            }
+            catch (Exception exception)
+            {
+                Trace.TraceWarning("Could not resynchronize battery mode controls: {0}", exception);
+            }
+        }
+
+        private void SetStatusMessage(string message, string toolTip)
+        {
+            _statusMessage = message;
+            _statusToolTip = toolTip;
+            UpdateAutoStatus();
+        }
+
+        private void ClearStatusMessage()
+        {
+            _statusMessage = null;
+            _statusToolTip = null;
+            UpdateAutoStatus();
+        }
+
+        private void UpdateAutoStatus()
+        {
+            if (_statusMessage != null)
+            {
+                txtBatteryAutoStatus.Text = _statusMessage;
+                txtBatteryAutoStatus.ToolTip = _statusToolTip;
+                txtBatteryAutoStatus.Visibility = Visibility.Visible;
+                return;
+            }
+
+            if (_autoRestorePending)
+            {
+                txtBatteryAutoStatus.Text = "Auto: Normal (keep open)";
+                txtBatteryAutoStatus.ToolTip = AutoStatusToolTip;
+                txtBatteryAutoStatus.Visibility = Visibility.Visible;
+                return;
+            }
+
+            if (_preferenceError != null)
+            {
+                txtBatteryAutoStatus.Text = _preferenceWriteFailed
+                    ? "Not saved (session only)"
+                    : "Auto setting unavailable";
+                txtBatteryAutoStatus.ToolTip = _preferenceWriteFailed
+                    ? "The auto-switch preference could not be saved. The current choice applies only for this session. " +
+                      _preferenceError
+                    : "The saved auto-switch preference could not be read. Auto-switch is off for this session. " +
+                      _preferenceError;
+                txtBatteryAutoStatus.Visibility = Visibility.Visible;
+                return;
+            }
+
+            txtBatteryAutoStatus.Text = string.Empty;
+            txtBatteryAutoStatus.ToolTip = null;
+            txtBatteryAutoStatus.Visibility = Visibility.Collapsed;
         }
 
         private void radioAlwaysOnUsb_Checked(object sender, RoutedEventArgs e)

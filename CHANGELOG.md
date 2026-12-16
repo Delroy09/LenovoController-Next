@@ -4,6 +4,12 @@ All notable changes to LenovoController-Next are documented in this file.
 
 ## [Unreleased]
 
+- Added opt-in **Auto-switch on AC**: automatically changes Conservation to Normal on unplug and restores Conservation on AC only when the app owns the pending automatic change.
+- Monitors AC transitions through native `WM_POWERBROADCAST` notifications for `GUID_ACDC_POWER_SOURCE`; runtime-only restore ownership and manual overrides prevent automation from undoing user changes.
+- Persists the opt-in setting as a DWORD under `HKCU\Software\LenovoController-Next` (`AutoSwitchBatteryOnAc`).
+
+## [1.1.1]
+
 - Fixed horizontal window layout shift when selecting wider options (`SizeToContent`) by keeping option label font weights constant across checked and unchecked states.
 - Refined Light Mode radio buttons with a thinner 1px ring and 6x6 indicator dot, and removed row hover background fill for a cleaner native look.
 

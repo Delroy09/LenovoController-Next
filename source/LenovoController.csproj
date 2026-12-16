@@ -70,6 +70,7 @@
     <Compile Include="Features\OverDriveFeature.cs" />
     <Compile Include="Features\TouchpadLockFeature.cs" />
     <Compile Include="Providers\DriverProvider.cs" />
+    <Compile Include="AcPowerStatusMonitor.cs" />
     <Compile Include="ThemeManager.cs" />
     <Page Include="Themes\DarkTheme.xaml">
       <SubType>Designer</SubType>
