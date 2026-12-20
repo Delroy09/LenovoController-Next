@@ -8,6 +8,7 @@ All notable changes to LenovoController-Next are documented in this file.
 - Fixed `AlwaysOnUsb` radio buttons sending two driver IOCTLs per mode switch by removing the redundant `Unchecked` handler.
 - Disposed all `IDisposable` WMI/COM objects (`ManagementObjectSearcher`, `ManagementObjectCollection`, `ManagementObject`, and in/out `ManagementBaseObject`s) in `AbstractWmiFeature` without changing queries, method names, offsets, or enum casts.
 - Added graceful error handling/resync for non-battery click handlers, guarded `ProcessAcTransitionAsync` close and deferred reconciliation paths, hardened `ThemeManager` registry/dispatcher shutdown handling, and removed confirmed unused members.
+- Sharpened `CheckBox` tick mark rendering in Light and Dark themes with an unstretched, centered, integer-aligned vector `Path` (`Stretch="None"`, `StrokeThickness="1.8"`).
 
 ## [1.1.4]
 
