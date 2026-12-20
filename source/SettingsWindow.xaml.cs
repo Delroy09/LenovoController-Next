@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
 
@@ -19,7 +20,21 @@ namespace LenovoController
         protected override void OnSourceInitialized(EventArgs e)
         {
             base.OnSourceInitialized(e);
+            ThemeManager.SetWindowCloak(this, true);
             ThemeManager.ApplyWindowTitleBarTheme(this);
+        }
+
+        protected override void OnContentRendered(EventArgs e)
+        {
+            base.OnContentRendered(e);
+            ThemeManager.SetWindowCloak(this, false);
+        }
+
+        protected override void OnClosing(CancelEventArgs e)
+        {
+            base.OnClosing(e);
+            if (!e.Cancel)
+                ThemeManager.SetWindowCloak(this, true);
         }
 
         protected override void OnClosed(EventArgs e)

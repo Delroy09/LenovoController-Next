@@ -64,6 +64,26 @@ namespace LenovoController
                 Trace.TraceWarning("Could not set the window title bar theme (HRESULT 0x{0:X8}).", unchecked((uint) result));
         }
 
+        public static void SetWindowCloak(Window window, bool cloak)
+        {
+            if (window == null)
+                throw new ArgumentNullException("window");
+
+            IntPtr hwnd = new WindowInteropHelper(window).Handle;
+            if (hwnd == IntPtr.Zero)
+                return;
+
+            int attributeValue = cloak ? 1 : 0;
+            int result = Native.DwmSetWindowAttribute(
+                hwnd,
+                Native.DWMWA_CLOAK,
+                ref attributeValue,
+                sizeof(int));
+
+            if (result != 0)
+                Trace.TraceWarning("Could not set the window cloak state (HRESULT 0x{0:X8}).", unchecked((uint) result));
+        }
+
         public void Dispose()
         {
             if (_isDisposed)

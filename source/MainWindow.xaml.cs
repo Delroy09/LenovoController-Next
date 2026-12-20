@@ -1,4 +1,5 @@
 ﻿using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
@@ -68,6 +69,7 @@ namespace LenovoController
         protected override void OnSourceInitialized(EventArgs e)
         {
             base.OnSourceInitialized(e);
+            ThemeManager.SetWindowCloak(this, true);
             ThemeManager.ApplyWindowTitleBarTheme(this);
 
             _windowSizingHwndSource = HwndSource.FromHwnd(
@@ -94,11 +96,25 @@ namespace LenovoController
             }
         }
 
+        protected override void OnContentRendered(EventArgs e)
+        {
+            base.OnContentRendered(e);
+            ThemeManager.SetWindowCloak(this, false);
+        }
+
+        protected override void OnClosing(CancelEventArgs e)
+        {
+            base.OnClosing(e);
+            if (!e.Cancel)
+                ThemeManager.SetWindowCloak(this, true);
+        }
+
         protected override void OnStateChanged(EventArgs e)
         {
             base.OnStateChanged(e);
             if (WindowState == WindowState.Normal)
             {
+                ThemeManager.SetWindowCloak(this, false);
                 ScheduleWindowSizeResync();
                 if (_pendingUpdateResult != null && !_isClosing && IsLoaded)
                 {

@@ -8,6 +8,7 @@ namespace LenovoController
     {
         public const int DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1 = 19;
         public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
+        internal const int DWMWA_CLOAK = 13;
 
         [DllImport("dwmapi.dll")]
         public static extern int DwmSetWindowAttribute(
