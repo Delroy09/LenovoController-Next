@@ -196,7 +196,8 @@ namespace LenovoController
                 return;
 
             _hasStartedStartupUpdateCheck = true;
-            if (!UpdateChecker.ReadCheckUpdatesOnStartup())
+            if (!UpdateChecker.ReadCheckUpdatesOnStartup() ||
+                !UpdateChecker.IsWeeklyCheckDue(DateTime.UtcNow))
                 return;
 
             CheckForUpdatesOnStartupAsync();
@@ -207,6 +208,13 @@ namespace LenovoController
             try
             {
                 UpdateCheckResult result = await UpdateChecker.CheckForUpdateAsync();
+                if (result != null &&
+                    (result.Status == UpdateCheckStatus.UpToDate ||
+                     result.Status == UpdateCheckStatus.UpdateAvailable))
+                {
+                    UpdateChecker.TryWriteLastUpdateCheckUtc(DateTime.UtcNow);
+                }
+
                 if (_isClosing || result == null || result.Status != UpdateCheckStatus.UpdateAvailable)
                     return;
 

@@ -58,7 +58,7 @@
         <GroupBox Header="Updates" Margin="0,0,0,12">
             <StackPanel Margin="5">
                 <CheckBox x:Name="chkCheckUpdatesOnStartup"
-                          Content="Check for updates on startup"
+                          Content="Check for updates weekly on startup"
                           HorizontalAlignment="Left"
                           VerticalContentAlignment="Center"
                           Click="chkCheckUpdatesOnStartup_Click" />

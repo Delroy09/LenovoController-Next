@@ -33,7 +33,7 @@ namespace LenovoController
             StartupTaskStatus status = StartupTaskManager.QueryStatus();
             chkStartWithWindows.IsChecked = status.IsEnabled;
             chkStartMinimized.IsChecked = status.StartMinimized;
-            chkStartMinimized.IsEnabled = status.IsEnabled;
+            chkStartMinimized.IsEnabled = status.IsEnabled && status.MatchesCurrentExecutable;
 
             if (status.IsEnabled && !status.MatchesCurrentExecutable)
             {
@@ -123,7 +123,7 @@ namespace LenovoController
 
         private void chkCheckUpdatesOnStartup_Click(object sender, RoutedEventArgs e)
         {
-            bool enabled = chkCheckUpdatesOnStartup.IsChecked.GetValueOrDefault(true);
+            bool enabled = chkCheckUpdatesOnStartup.IsChecked.GetValueOrDefault(false);
             try
             {
                 UpdateChecker.WriteCheckUpdatesOnStartup(enabled);
@@ -152,6 +152,12 @@ namespace LenovoController
             try
             {
                 UpdateCheckResult result = await UpdateChecker.CheckForUpdateAsync();
+                if (result.Status == UpdateCheckStatus.UpToDate ||
+                    result.Status == UpdateCheckStatus.UpdateAvailable)
+                {
+                    UpdateChecker.TryWriteLastUpdateCheckUtc(DateTime.UtcNow);
+                }
+
                 if (_isClosing)
                     return;
 

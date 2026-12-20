@@ -207,7 +207,8 @@ namespace LenovoController
                 writer.WriteStartElement("Actions", TaskNamespaceUri);
                 writer.WriteAttributeString("Context", "Author");
                 writer.WriteStartElement("Exec", TaskNamespaceUri);
-                writer.WriteElementString("Command", TaskNamespaceUri, exePath);
+                string command = ContainsWhitespace(exePath) ? "\"" + exePath + "\"" : exePath;
+                writer.WriteElementString("Command", TaskNamespaceUri, command);
                 if (startMinimized)
                     writer.WriteElementString("Arguments", TaskNamespaceUri, MinimizedArgument);
                 writer.WriteElementString("WorkingDirectory", TaskNamespaceUri, exeDirectory);
@@ -289,6 +290,20 @@ namespace LenovoController
             {
                 return trimmed;
             }
+        }
+
+        private static bool ContainsWhitespace(string value)
+        {
+            if (string.IsNullOrEmpty(value))
+                return false;
+
+            foreach (char c in value)
+            {
+                if (char.IsWhiteSpace(c))
+                    return true;
+            }
+
+            return false;
         }
 
         private static bool PathsEqual(string pathA, string pathB)

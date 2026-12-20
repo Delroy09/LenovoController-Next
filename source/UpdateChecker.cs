@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -78,8 +79,11 @@ namespace LenovoController
         private const string RegistryPath = @"Software\LenovoController-Next";
         private const string CheckUpdatesValueName = "CheckUpdatesOnStartup";
         private const string SkippedVersionValueName = "SkippedUpdateVersion";
+        private const string LastUpdateCheckValueName = "LastUpdateCheckUtc";
 
         private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(5);
+        private static readonly TimeSpan WeeklyCheckInterval = TimeSpan.FromDays(7);
+        private static readonly TimeSpan MaxFutureClockSkew = TimeSpan.FromDays(1);
         private static readonly Regex TagVersionRegex = new Regex(
             @"^v([0-9]+)\.([0-9]+)\.([0-9]+)$",
             RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
@@ -161,16 +165,16 @@ namespace LenovoController
                 using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RegistryPath))
                 {
                     if (key == null)
-                        return true;
+                        return false;
 
                     object value = key.GetValue(CheckUpdatesValueName);
                     if (value == null)
-                        return true;
+                        return false;
                     if (value is int)
                         return (int) value != 0;
 
                     Trace.TraceWarning("CheckUpdatesOnStartup registry preference has an unexpected value type.");
-                    return true;
+                    return false;
                 }
             }
             catch (Exception exception) when (
@@ -180,8 +184,103 @@ namespace LenovoController
                 exception is ArgumentException)
             {
                 Trace.TraceWarning("Could not read CheckUpdatesOnStartup preference: {0}", exception);
-                return true;
+                return false;
             }
+        }
+
+        internal static DateTime? ReadLastUpdateCheckUtc()
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RegistryPath))
+                {
+                    if (key == null)
+                        return null;
+
+                    object value = key.GetValue(LastUpdateCheckValueName);
+                    var text = value as string;
+                    if (string.IsNullOrWhiteSpace(text))
+                        return null;
+
+                    DateTime parsed;
+                    if (!DateTime.TryParseExact(
+                        text.Trim(),
+                        "O",
+                        CultureInfo.InvariantCulture,
+                        DateTimeStyles.RoundtripKind,
+                        out parsed))
+                    {
+                        Trace.TraceWarning("LastUpdateCheckUtc registry value could not be parsed.");
+                        return null;
+                    }
+
+                    if (parsed.Kind == DateTimeKind.Utc)
+                        return parsed;
+                    if (parsed.Kind == DateTimeKind.Local)
+                        return parsed.ToUniversalTime();
+                    return DateTime.SpecifyKind(parsed, DateTimeKind.Utc);
+                }
+            }
+            catch (Exception exception) when (
+                exception is UnauthorizedAccessException ||
+                exception is SecurityException ||
+                exception is IOException ||
+                exception is ArgumentException)
+            {
+                Trace.TraceWarning("Could not read LastUpdateCheckUtc preference: {0}", exception);
+                return null;
+            }
+        }
+
+        internal static bool TryWriteLastUpdateCheckUtc(DateTime utcNow)
+        {
+            try
+            {
+                DateTime normalized = utcNow.Kind == DateTimeKind.Utc
+                    ? utcNow
+                    : utcNow.ToUniversalTime();
+
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(RegistryPath))
+                {
+                    if (key == null)
+                    {
+                        Trace.TraceWarning("Could not create settings registry key to save LastUpdateCheckUtc.");
+                        return false;
+                    }
+
+                    key.SetValue(
+                        LastUpdateCheckValueName,
+                        normalized.ToString("O", CultureInfo.InvariantCulture),
+                        RegistryValueKind.String);
+                    return true;
+                }
+            }
+            catch (Exception exception) when (
+                exception is UnauthorizedAccessException ||
+                exception is SecurityException ||
+                exception is IOException ||
+                exception is ArgumentException ||
+                exception is ObjectDisposedException)
+            {
+                Trace.TraceWarning("Could not save LastUpdateCheckUtc preference: {0}", exception);
+                return false;
+            }
+        }
+
+        internal static bool IsWeeklyCheckDue(DateTime utcNow)
+        {
+            DateTime normalizedNow = utcNow.Kind == DateTimeKind.Utc
+                ? utcNow
+                : utcNow.ToUniversalTime();
+
+            DateTime? lastCheckUtc = ReadLastUpdateCheckUtc();
+            if (!lastCheckUtc.HasValue)
+                return true;
+
+            if (lastCheckUtc.Value > normalizedNow.Add(MaxFutureClockSkew))
+                return true;
+
+            return normalizedNow - lastCheckUtc.Value >= WeeklyCheckInterval;
         }
 
         internal static void WriteCheckUpdatesOnStartup(bool enabled)
