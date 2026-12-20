@@ -4,6 +4,12 @@ All notable changes to LenovoController-Next are documented in this file.
 
 ## [Unreleased]
 
+- Migrated to an SDK-style `.csproj` targeting `.NET Framework 4.8` (`net48`) with zero NuGet dependencies, explicit `Prefer32Bit` bitness parity, and updated solution GUID and `App.config` runtime SKU.
+- Added `/restore`, clean `source/bin/Release` staging, and standard compiler warnings in `build.ps1`, plus a CI concurrency guard to prevent SemVer tag races.
+- Removed unused Visual Studio `Settings` and `Resources` template files from `source/Properties/`.
+
+## [1.1.3]
+
 - Added a coalesced WPF `SizeToContent` resync workaround for the black right-side band after minimize/restore, sleep/wake, and display or DPI changes.
 
 ## [1.1.2]

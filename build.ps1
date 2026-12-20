@@ -10,6 +10,9 @@ if (-not [string]::IsNullOrWhiteSpace($Version)) {
     $zipName = "LenovoController-Next-$Version.zip"
 }
 
+if (Test-Path "source/bin/Release") {
+    Remove-Item -Path "source/bin/Release" -Recurse -Force
+}
 if (Test-Path "source/bin/LenovoController-Next") {
     Remove-Item -Path "source/bin/LenovoController-Next" -Recurse -Force
 }
@@ -17,7 +20,7 @@ if (Test-Path $zipName) {
     Remove-Item -Path $zipName -Force
 }
 
-msbuild source/LenovoController.sln /p:Configuration=Release /m /verbosity:normal /p:WarningLevel=0
+msbuild source/LenovoController.sln /restore /p:Configuration=Release /m /verbosity:normal
 if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
