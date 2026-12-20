@@ -4,6 +4,10 @@ All notable changes to LenovoController-Next are documented in this file.
 
 ## [Unreleased]
 
+- Added a coalesced WPF `SizeToContent` resync workaround for the black right-side band after minimize/restore, sleep/wake, and display or DPI changes.
+
+## [1.1.2]
+
 - Added opt-in **Auto-switch on AC**: automatically changes Conservation to Normal on unplug and restores Conservation on AC only when the app owns the pending automatic change.
 - Monitors AC transitions through native `WM_POWERBROADCAST` notifications for `GUID_ACDC_POWER_SOURCE`; runtime-only restore ownership and manual overrides prevent automation from undoing user changes.
 - Persists the opt-in setting as a DWORD under `HKCU\Software\LenovoController-Next` (`AutoSwitchBatteryOnAc`).

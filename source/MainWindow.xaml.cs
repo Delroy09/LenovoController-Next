@@ -6,6 +6,8 @@ using System.Security;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Threading;
 using Microsoft.Win32;
 using LenovoController.Features;
 
@@ -26,6 +28,7 @@ namespace LenovoController
         private readonly OverDriveFeature _overDriveFeature = new OverDriveFeature();
         private readonly TouchpadLockFeature _touchpadLockFeature = new TouchpadLockFeature();
         private AcPowerStatusMonitor _acPowerStatusMonitor;
+        private HwndSource _windowSizingHwndSource;
         private bool _autoSwitchEnabled;
         private bool _autoRestorePending;
         private bool _batteryFeatureAvailable;
@@ -35,6 +38,7 @@ namespace LenovoController
         private bool _manualBatteryChangeDuringAutomation;
         private bool _reconcileAcAfterBusy;
         private bool _isClosing;
+        private bool _isWindowSizeResyncQueued;
         private int _manualOverrideGeneration;
         private int _reconcileGeneration;
         private string _preferenceError;
@@ -44,6 +48,11 @@ namespace LenovoController
 
         private const string AutoSwitchRegistryPath = @"Software\LenovoController-Next";
         private const string AutoSwitchRegistryValue = "AutoSwitchBatteryOnAc";
+        private const int WmDisplayChange = 0x007E;
+        private const int WmDpiChanged = 0x02E0;
+        private const int WmPowerBroadcast = 0x0218;
+        private const int PbtApmResumeSuspend = 0x0007;
+        private const int PbtApmResumeAutomatic = 0x0012;
 
         private const string AutoSwitchToolTip =
             "Switches Conservation to Normal when unplugged and restores Conservation when plugged back in. " +
@@ -57,6 +66,11 @@ namespace LenovoController
         {
             base.OnSourceInitialized(e);
             ThemeManager.ApplyWindowTitleBarTheme(this);
+
+            _windowSizingHwndSource = HwndSource.FromHwnd(
+                new WindowInteropHelper(this).Handle);
+            if (_windowSizingHwndSource != null)
+                _windowSizingHwndSource.AddHook(WindowSizingWindowProc);
 
             _acPowerStatusMonitor = new AcPowerStatusMonitor(Dispatcher);
             _acPowerStatusMonitor.StatusChanged += AcPowerStatusMonitor_StatusChanged;
@@ -77,6 +91,13 @@ namespace LenovoController
             }
         }
 
+        protected override void OnStateChanged(EventArgs e)
+        {
+            base.OnStateChanged(e);
+            if (WindowState == WindowState.Normal)
+                ScheduleWindowSizeResync();
+        }
+
         protected override void OnClosed(EventArgs e)
         {
             _isClosing = true;
@@ -91,7 +112,53 @@ namespace LenovoController
                 _acPowerStatusMonitor = null;
             }
 
+            if (_windowSizingHwndSource != null)
+            {
+                _windowSizingHwndSource.RemoveHook(WindowSizingWindowProc);
+                _windowSizingHwndSource = null;
+            }
+
             base.OnClosed(e);
+        }
+
+        private void ScheduleWindowSizeResync()
+        {
+            if (_isClosing || _isWindowSizeResyncQueued)
+                return;
+
+            _isWindowSizeResyncQueued = true;
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+            {
+                _isWindowSizeResyncQueued = false;
+                if (_isClosing || !IsLoaded || WindowState != WindowState.Normal)
+                    return;
+
+                SizeToContent = SizeToContent.Manual;
+                SizeToContent = SizeToContent.WidthAndHeight;
+                InvalidateMeasure();
+                UpdateLayout();
+            }));
+        }
+
+        private IntPtr WindowSizingWindowProc(
+            IntPtr hwnd,
+            int message,
+            IntPtr wParam,
+            IntPtr lParam,
+            ref bool handled)
+        {
+            bool shouldResync = message == WmDisplayChange || message == WmDpiChanged;
+            if (message == WmPowerBroadcast)
+            {
+                int powerEvent = unchecked((int) wParam.ToInt64());
+                shouldResync = powerEvent == PbtApmResumeAutomatic ||
+                               powerEvent == PbtApmResumeSuspend;
+            }
+
+            if (shouldResync && WindowState == WindowState.Normal)
+                ScheduleWindowSizeResync();
+
+            return IntPtr.Zero;
         }
 
         public MainWindow()
@@ -226,6 +293,7 @@ namespace LenovoController
         private void btnRefresh_Click(object sender, RoutedEventArgs e)
         {
             Refresh();
+            ScheduleWindowSizeResync();
         }
 
         private void radioPowerMode_Checked(object sender, RoutedEventArgs e)
