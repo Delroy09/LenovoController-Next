@@ -40,6 +40,8 @@ namespace LenovoController
         private bool _reconcileAcAfterBusy;
         private bool _isClosing;
         private bool _isWindowSizeResyncQueued;
+        private bool _hasStartedStartupUpdateCheck;
+        private UpdateCheckResult _pendingUpdateResult;
         private int _manualOverrideGeneration;
         private int _reconcileGeneration;
         private string _preferenceError;
@@ -96,12 +98,23 @@ namespace LenovoController
         {
             base.OnStateChanged(e);
             if (WindowState == WindowState.Normal)
+            {
                 ScheduleWindowSizeResync();
+                if (_pendingUpdateResult != null && !_isClosing && IsLoaded)
+                {
+                    UpdateCheckResult pending = _pendingUpdateResult;
+                    _pendingUpdateResult = null;
+                    Dispatcher.BeginInvoke(
+                        DispatcherPriority.Background,
+                        new Action(() => ShowUpdatePrompt(pending)));
+                }
+            }
         }
 
         protected override void OnClosed(EventArgs e)
         {
             _isClosing = true;
+            _pendingUpdateResult = null;
             _manualOverrideGeneration++;
             _autoRestorePending = false;
             _reconcileAcAfterBusy = false;
@@ -173,7 +186,90 @@ namespace LenovoController
             _autoSwitchEnabled = ReadAutoSwitchPreference();
             chkAutoBatterySwitch.IsChecked = _autoSwitchEnabled;
             chkAutoBatterySwitch.ToolTip = AutoSwitchToolTip;
+            Loaded += MainWindow_Loaded;
             Refresh();
+        }
+
+        private void MainWindow_Loaded(object sender, RoutedEventArgs e)
+        {
+            if (_hasStartedStartupUpdateCheck || _isClosing)
+                return;
+
+            _hasStartedStartupUpdateCheck = true;
+            if (!UpdateChecker.ReadCheckUpdatesOnStartup())
+                return;
+
+            CheckForUpdatesOnStartupAsync();
+        }
+
+        private async void CheckForUpdatesOnStartupAsync()
+        {
+            try
+            {
+                UpdateCheckResult result = await UpdateChecker.CheckForUpdateAsync();
+                if (_isClosing || result == null || result.Status != UpdateCheckStatus.UpdateAvailable)
+                    return;
+
+                string skippedVersion = UpdateChecker.ReadSkippedVersion();
+                if (!string.IsNullOrEmpty(skippedVersion) &&
+                    string.Equals(skippedVersion, result.LatestVersion.ToString(3), StringComparison.OrdinalIgnoreCase))
+                    return;
+
+                if (WindowState == WindowState.Normal && IsVisible)
+                    ShowUpdatePrompt(result);
+                else
+                    _pendingUpdateResult = result;
+            }
+            catch (Exception exception)
+            {
+                Trace.TraceInformation("Startup update check failed silently: {0}", exception);
+            }
+        }
+
+        private void ShowUpdatePrompt(UpdateCheckResult result)
+        {
+            if (_isClosing || result == null || result.Status != UpdateCheckStatus.UpdateAvailable)
+                return;
+
+            if (WindowState != WindowState.Normal || !IsVisible || OwnedWindows.Count > 0)
+            {
+                _pendingUpdateResult = result;
+                return;
+            }
+
+            string skippedVersion = UpdateChecker.ReadSkippedVersion();
+            if (!string.IsNullOrEmpty(skippedVersion) &&
+                string.Equals(skippedVersion, result.LatestVersion.ToString(3), StringComparison.OrdinalIgnoreCase))
+                return;
+
+            var dialog = new UpdateDialog(result.CurrentVersionText, result.LatestVersionText)
+            {
+                Owner = this
+            };
+            dialog.ShowDialog();
+
+            if (dialog.SelectedAction == UpdateDialogAction.OpenRelease)
+            {
+                try
+                {
+                    UpdateChecker.OpenReleasePage(result.ReleaseUrl);
+                }
+                catch (Exception exception)
+                {
+                    Trace.TraceWarning("Could not open release page: {0}", exception);
+                }
+            }
+            else if (dialog.SelectedAction == UpdateDialogAction.SkipVersion)
+            {
+                try
+                {
+                    UpdateChecker.WriteSkippedVersion(result.LatestVersion.ToString(3));
+                }
+                catch (Exception exception)
+                {
+                    Trace.TraceWarning("Could not save skipped version: {0}", exception);
+                }
+            }
         }
 
         private class FeatureCheck
@@ -375,6 +471,22 @@ namespace LenovoController
         {
             Refresh();
             ScheduleWindowSizeResync();
+        }
+
+        private void btnSettings_Click(object sender, RoutedEventArgs e)
+        {
+            var settingsWindow = new SettingsWindow
+            {
+                Owner = this
+            };
+            settingsWindow.ShowDialog();
+
+            if (_pendingUpdateResult != null && !_isClosing && WindowState == WindowState.Normal && IsVisible)
+            {
+                UpdateCheckResult pending = _pendingUpdateResult;
+                _pendingUpdateResult = null;
+                ShowUpdatePrompt(pending);
+            }
         }
 
         private void radioPowerMode_Checked(object sender, RoutedEventArgs e)

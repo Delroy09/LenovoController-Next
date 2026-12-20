@@ -1,0 +1,92 @@
+<Window x:Class="LenovoController.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Settings"
+        ResizeMode="NoResize"
+        SizeToContent="WidthAndHeight"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        FontFamily="Segoe UI"
+        FontSize="14"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType"
+        Background="{DynamicResource WindowBackgroundBrush}"
+        Foreground="{DynamicResource PrimaryTextBrush}">
+    <StackPanel Margin="15" MinWidth="330" MaxWidth="400">
+        <GroupBox Header="Startup" Margin="0,0,0,10">
+            <StackPanel Margin="5">
+                <CheckBox x:Name="chkStartWithWindows"
+                          Content="Start with Windows"
+                          HorizontalAlignment="Left"
+                          VerticalContentAlignment="Center"
+                          Click="chkStartWithWindows_Click" />
+                <CheckBox x:Name="chkStartMinimized"
+                          Margin="22,6,0,0"
+                          Content="Start minimized"
+                          HorizontalAlignment="Left"
+                          VerticalContentAlignment="Center"
+                          IsEnabled="False"
+                          Click="chkStartMinimized_Click" />
+
+                <StackPanel x:Name="pnlPathMismatch"
+                            Margin="22,8,0,0"
+                            Visibility="Collapsed">
+                    <TextBlock x:Name="txtPathMismatch"
+                               FontSize="12"
+                               TextWrapping="Wrap"
+                               Foreground="{DynamicResource DisabledTextBrush}"
+                               Text="Startup task points to a different folder." />
+                    <Button x:Name="btnUpdateTaskPath"
+                            Margin="0,6,0,0"
+                            Padding="12,4"
+                            HorizontalAlignment="Left"
+                            Content="Update path to this folder"
+                            Click="btnUpdateTaskPath_Click" />
+                </StackPanel>
+
+                <TextBlock x:Name="txtStartupError"
+                           Margin="4,6,0,0"
+                           FontSize="12"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource PrimaryTextBrush}"
+                           Visibility="Collapsed" />
+            </StackPanel>
+        </GroupBox>
+
+        <GroupBox Header="Updates" Margin="0,0,0,12">
+            <StackPanel Margin="5">
+                <CheckBox x:Name="chkCheckUpdatesOnStartup"
+                          Content="Check for updates on startup"
+                          HorizontalAlignment="Left"
+                          VerticalContentAlignment="Center"
+                          Click="chkCheckUpdatesOnStartup_Click" />
+                <Grid Margin="0,10,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Button Grid.Column="0"
+                            x:Name="btnCheckNow"
+                            Padding="14,5"
+                            Content="Check Now"
+                            VerticalAlignment="Center"
+                            Click="btnCheckNow_Click" />
+                    <TextBlock Grid.Column="1"
+                               x:Name="txtUpdateStatus"
+                               Margin="10,0,0,0"
+                               FontSize="12"
+                               VerticalAlignment="Center"
+                               TextWrapping="Wrap"
+                               Foreground="{DynamicResource DisabledTextBrush}" />
+                </Grid>
+            </StackPanel>
+        </GroupBox>
+
+        <Button Content="Close"
+                IsCancel="True"
+                HorizontalAlignment="Right"
+                Padding="22,5" />
+    </StackPanel>
+</Window>

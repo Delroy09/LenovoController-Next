@@ -1,0 +1,68 @@
+<Window x:Class="LenovoController.UpdateDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Update available"
+        ResizeMode="NoResize"
+        SizeToContent="WidthAndHeight"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        FontFamily="Segoe UI"
+        FontSize="14"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType"
+        Background="{DynamicResource WindowBackgroundBrush}"
+        Foreground="{DynamicResource PrimaryTextBrush}">
+    <StackPanel Margin="16" MinWidth="320">
+        <TextBlock Text="A new version of LenovoController-Next is available."
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource HeaderTextBrush}"
+                   TextWrapping="Wrap" />
+
+        <Grid Margin="0,12,0,16">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <TextBlock Grid.Row="0" Grid.Column="0"
+                       Text="Current version:"
+                       Margin="0,0,12,4"
+                       Foreground="{DynamicResource DisabledTextBrush}" />
+            <TextBlock Grid.Row="0" Grid.Column="1"
+                       x:Name="txtCurrentVersion"
+                       Margin="0,0,0,4"
+                       Foreground="{DynamicResource PrimaryTextBrush}" />
+
+            <TextBlock Grid.Row="1" Grid.Column="0"
+                       Text="Latest version:"
+                       Margin="0,0,12,0"
+                       Foreground="{DynamicResource DisabledTextBrush}" />
+            <TextBlock Grid.Row="1" Grid.Column="1"
+                       x:Name="txtLatestVersion"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource HeaderTextBrush}" />
+        </Grid>
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Content="Open Release"
+                    IsDefault="True"
+                    Padding="14,5"
+                    Margin="0,0,8,0"
+                    Click="btnOpenRelease_Click" />
+            <Button Content="Skip This Version"
+                    Padding="14,5"
+                    Margin="0,0,8,0"
+                    Click="btnSkipVersion_Click" />
+            <Button Content="Later"
+                    IsCancel="True"
+                    Padding="14,5"
+                    Click="btnLater_Click" />
+        </StackPanel>
+    </StackPanel>
+</Window>

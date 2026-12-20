@@ -4,6 +4,12 @@ All notable changes to LenovoController-Next are documented in this file.
 
 ## [Unreleased]
 
+- Added a themed **Settings** modal dialog accessible from a compact gear button beside `Refresh`, preserving the native Windows DWM title bar.
+- Added Windows Task Scheduler autostart (`LenovoController-Next`, `HighestAvailable`, battery-friendly, no 72-hour kill limit) with silent `--minimized` startup support and explicit path migration when moved.
+- Added an asynchronous GitHub Releases `/releases/latest` update checker (5-second timeout, HKCU preferences, zero API rate limits) with a themed 3-button update dialog and de-elevated `explorer.exe` browser launch.
+
+## [1.1.5]
+
 - Made `Refresh()` strictly read-only for all non-battery controls (`PowerMode`, `AlwaysOnUsb`, `OverDrive`, `TouchpadLock`, `FnLock`) and re-enables controls after a successful read following transient errors.
 - Fixed `AlwaysOnUsb` radio buttons sending two driver IOCTLs per mode switch by removing the redundant `Unchecked` handler.
 - Disposed all `IDisposable` WMI/COM objects (`ManagementObjectSearcher`, `ManagementObjectCollection`, `ManagementObject`, and in/out `ManagementBaseObject`s) in `AbstractWmiFeature` without changing queries, method names, offsets, or enum casts.

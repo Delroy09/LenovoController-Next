@@ -16,6 +16,29 @@ namespace LenovoController
         {
             _themeManager = new ThemeManager();
             base.OnStartup(e);
+
+            bool startMinimized = false;
+            if (e.Args != null)
+            {
+                foreach (string arg in e.Args)
+                {
+                    if (string.Equals(arg, "--minimized", StringComparison.OrdinalIgnoreCase))
+                    {
+                        startMinimized = true;
+                        break;
+                    }
+                }
+            }
+
+            var mainWindow = new MainWindow();
+            MainWindow = mainWindow;
+            if (startMinimized)
+            {
+                mainWindow.ShowActivated = false;
+                mainWindow.WindowState = WindowState.Minimized;
+            }
+
+            mainWindow.Show();
         }
 
         protected override void OnExit(ExitEventArgs e)

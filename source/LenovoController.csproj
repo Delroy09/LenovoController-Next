@@ -22,5 +22,6 @@
 
   <ItemGroup>
     <Reference Include="System.Management" />
+    <Reference Include="System.Net.Http" />
   </ItemGroup>
 </Project>
