@@ -4,6 +4,13 @@ All notable changes to LenovoController-Next are documented in this file.
 
 ## [Unreleased]
 
+- Made `Refresh()` strictly read-only for all non-battery controls (`PowerMode`, `AlwaysOnUsb`, `OverDrive`, `TouchpadLock`, `FnLock`) and re-enables controls after a successful read following transient errors.
+- Fixed `AlwaysOnUsb` radio buttons sending two driver IOCTLs per mode switch by removing the redundant `Unchecked` handler.
+- Disposed all `IDisposable` WMI/COM objects (`ManagementObjectSearcher`, `ManagementObjectCollection`, `ManagementObject`, and in/out `ManagementBaseObject`s) in `AbstractWmiFeature` without changing queries, method names, offsets, or enum casts.
+- Added graceful error handling/resync for non-battery click handlers, guarded `ProcessAcTransitionAsync` close and deferred reconciliation paths, hardened `ThemeManager` registry/dispatcher shutdown handling, and removed confirmed unused members.
+
+## [1.1.4]
+
 - Migrated to an SDK-style `.csproj` targeting `.NET Framework 4.8` (`net48`) with zero NuGet dependencies, explicit `Prefer32Bit` bitness parity, and updated solution GUID and `App.config` runtime SKU.
 - Added `/restore`, clean `source/bin/Release` staging, and standard compiler warnings in `build.ps1`, plus a CI concurrency guard to prevent SemVer tag races.
 - Removed unused Visual Studio `Settings` and `Resources` template files from `source/Properties/`.

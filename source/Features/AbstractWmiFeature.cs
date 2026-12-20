@@ -51,18 +51,25 @@ namespace LenovoController.Features
             var scope = new ManagementScope("ROOT\\WMI");
             scope.Connect();
             var objectQuery = new ObjectQuery(queryString);
-            using (var enumerator = new ManagementObjectSearcher(scope, objectQuery).Get().GetEnumerator())
+            using (var searcher = new ManagementObjectSearcher(scope, objectQuery))
+            using (var results = searcher.Get())
+            using (var enumerator = results.GetEnumerator())
             {
                 if (!enumerator.MoveNext())
                     throw new Exception("No results in query");
-                var mo = (ManagementObject) enumerator.Current;
-                var methodParamsObject = mo.GetMethodParameters(methodName);
-                if (methodParams != null)
-                    foreach (var pair in methodParams)
-                        methodParamsObject[pair.Key] = pair.Value;
 
-                return Convert.ToInt32(
-                    mo.InvokeMethod(methodName, methodParamsObject, null)?.Properties[resultPropertyName].Value);
+                using (var mo = (ManagementObject) enumerator.Current)
+                using (var methodParamsObject = mo.GetMethodParameters(methodName))
+                {
+                    if (methodParams != null)
+                        foreach (var pair in methodParams)
+                            methodParamsObject[pair.Key] = pair.Value;
+
+                    using (var result = mo.InvokeMethod(methodName, methodParamsObject, null))
+                    {
+                        return Convert.ToInt32(result?.Properties[resultPropertyName].Value);
+                    }
+                }
             }
         }
     }

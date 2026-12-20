@@ -8,13 +8,11 @@ namespace LenovoController
 {
     internal sealed class AcPowerStatusChangedEventArgs : EventArgs
     {
-        internal AcPowerStatusChangedEventArgs(byte previousStatus, byte currentStatus)
+        internal AcPowerStatusChangedEventArgs(byte currentStatus)
         {
-            PreviousStatus = previousStatus;
             CurrentStatus = currentStatus;
         }
 
-        internal byte PreviousStatus { get; private set; }
         internal byte CurrentStatus { get; private set; }
     }
 
@@ -52,11 +50,6 @@ namespace LenovoController
         }
 
         internal event EventHandler<AcPowerStatusChangedEventArgs> StatusChanged;
-
-        internal byte? CurrentStatus
-        {
-            get { return _lastKnownAcStatus; }
-        }
 
         internal void Start(IntPtr windowHandle)
         {
@@ -247,7 +240,7 @@ namespace LenovoController
             _lastKnownAcStatus = currentStatus;
             EventHandler<AcPowerStatusChangedEventArgs> handler = StatusChanged;
             if (handler != null)
-                handler(this, new AcPowerStatusChangedEventArgs(previousStatus, currentStatus));
+                handler(this, new AcPowerStatusChangedEventArgs(currentStatus));
         }
 
         [StructLayout(LayoutKind.Sequential)]

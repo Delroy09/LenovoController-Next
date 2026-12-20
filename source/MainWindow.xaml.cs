@@ -34,6 +34,7 @@ namespace LenovoController
         private bool _batteryFeatureAvailable;
         private bool _powerMonitoringAvailable;
         private bool _isSyncingBatteryUi;
+        private bool _isSyncingNonBatteryUi;
         private bool _isAutomationBusy;
         private bool _manualBatteryChangeDuringAutomation;
         private bool _reconcileAcAfterBusy;
@@ -197,19 +198,52 @@ namespace LenovoController
             var features = new[]
             {
                 new FeatureCheck(
-                    () => _powerModeButtons[(int) _powerModeFeature.GetState()].IsChecked = true,
+                    () =>
+                    {
+                        PowerModeState state = _powerModeFeature.GetState();
+                        int index = (int) state;
+                        if (index < 0 || index >= _powerModeButtons.Length)
+                            throw new InvalidOperationException("Unexpected power mode state: " + state);
+
+                        SetControlsEnabled(_powerModeButtons, true);
+                        SyncNonBatteryUi(() => _powerModeButtons[index].IsChecked = true);
+                    },
                     () => DisableControls(_powerModeButtons)),
                 new FeatureCheck(
-                    () => _alwaysOnUsbButtons[(int) _alwaysOnUsbFeature.GetState()].IsChecked = true,
+                    () =>
+                    {
+                        AlwaysOnUsbState state = _alwaysOnUsbFeature.GetState();
+                        int index = (int) state;
+                        if (index < 0 || index >= _alwaysOnUsbButtons.Length)
+                            throw new InvalidOperationException("Unexpected Always on USB state: " + state);
+
+                        SetControlsEnabled(_alwaysOnUsbButtons, true);
+                        SyncNonBatteryUi(() => _alwaysOnUsbButtons[index].IsChecked = true);
+                    },
                     () => DisableControls(_alwaysOnUsbButtons)),
                 new FeatureCheck(
-                    () => chkOverDrive.IsChecked = _overDriveFeature.GetState() == OverDriveState.On,
+                    () =>
+                    {
+                        bool isChecked = _overDriveFeature.GetState() == OverDriveState.On;
+                        chkOverDrive.IsEnabled = true;
+                        SyncNonBatteryUi(() => chkOverDrive.IsChecked = isChecked);
+                    },
                     () => chkOverDrive.IsEnabled = false),
                 new FeatureCheck(
-                    () => chkTouchpadLock.IsChecked = _touchpadLockFeature.GetState() == TouchpadLockState.On,
+                    () =>
+                    {
+                        bool isChecked = _touchpadLockFeature.GetState() == TouchpadLockState.On;
+                        chkTouchpadLock.IsEnabled = true;
+                        SyncNonBatteryUi(() => chkTouchpadLock.IsChecked = isChecked);
+                    },
                     () => chkTouchpadLock.IsEnabled = false),
                 new FeatureCheck(
-                    () => chkFnLock.IsChecked = _fnLockFeature.GetState() == FnLockState.On,
+                    () =>
+                    {
+                        bool isChecked = _fnLockFeature.GetState() == FnLockState.On;
+                        chkFnLock.IsEnabled = true;
+                        SyncNonBatteryUi(() => chkFnLock.IsChecked = isChecked);
+                    },
                     () => chkFnLock.IsEnabled = false)
             };
 
@@ -290,6 +324,53 @@ namespace LenovoController
             }
         }
 
+        private void SyncNonBatteryUi(Action update)
+        {
+            bool previous = _isSyncingNonBatteryUi;
+            _isSyncingNonBatteryUi = true;
+            try
+            {
+                update();
+            }
+            finally
+            {
+                _isSyncingNonBatteryUi = previous;
+            }
+        }
+
+        private void TryResyncRadioGroup(RadioButton[] buttons, Func<int> readStateIndex, string featureName)
+        {
+            try
+            {
+                int index = readStateIndex();
+                if (index < 0 || index >= buttons.Length)
+                    throw new InvalidOperationException("Unexpected " + featureName + " state index: " + index);
+
+                SetControlsEnabled(buttons, true);
+                SyncNonBatteryUi(() => buttons[index].IsChecked = true);
+            }
+            catch (Exception exception)
+            {
+                Trace.TraceWarning("Could not resynchronize {0} controls: {1}", featureName, exception);
+                DisableControls(buttons);
+            }
+        }
+
+        private void TryResyncCheckBox(CheckBox checkBox, Func<bool> readIsChecked, string featureName)
+        {
+            try
+            {
+                bool isChecked = readIsChecked();
+                checkBox.IsEnabled = true;
+                SyncNonBatteryUi(() => checkBox.IsChecked = isChecked);
+            }
+            catch (Exception exception)
+            {
+                Trace.TraceWarning("Could not resynchronize {0} control: {1}", featureName, exception);
+                checkBox.IsEnabled = false;
+            }
+        }
+
         private void btnRefresh_Click(object sender, RoutedEventArgs e)
         {
             Refresh();
@@ -298,7 +379,26 @@ namespace LenovoController
 
         private void radioPowerMode_Checked(object sender, RoutedEventArgs e)
         {
-            _powerModeFeature.SetState((PowerModeState) Array.IndexOf(_powerModeButtons, sender));
+            if (_isSyncingNonBatteryUi)
+                return;
+
+            int index = Array.IndexOf(_powerModeButtons, sender);
+            if (index < 0)
+                return;
+
+            PowerModeState requestedState = (PowerModeState) index;
+            try
+            {
+                _powerModeFeature.SetState(requestedState);
+            }
+            catch (Exception exception)
+            {
+                Trace.TraceError("Could not set power mode to {0}: {1}", requestedState, exception);
+                TryResyncRadioGroup(
+                    _powerModeButtons,
+                    () => (int) _powerModeFeature.GetState(),
+                    "power mode");
+            }
         }
 
         private void radioBattery_Checked(object sender, RoutedEventArgs e)
@@ -531,6 +631,9 @@ namespace LenovoController
                     targetState,
                     exception);
                 _autoRestorePending = false;
+                if (_isClosing)
+                    return;
+
                 SetStatusMessage(
                     isUnplugTransition ? "Auto-switch failed" : "Auto-restore failed",
                     exception.ToString());
@@ -555,13 +658,20 @@ namespace LenovoController
                 !_batteryFeatureAvailable || _acPowerStatusMonitor == null)
                 return;
 
-            byte currentStatus;
-            if (!_acPowerStatusMonitor.TryGetCurrentStatus(out currentStatus) ||
-                (currentStatus != 0 && currentStatus != 1))
-                return;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_isClosing || generation != _manualOverrideGeneration ||
+                    !_autoSwitchEnabled || !_batteryFeatureAvailable ||
+                    _acPowerStatusMonitor == null)
+                    return;
 
-            Dispatcher.BeginInvoke(
-                new Action(() => ProcessAcTransitionAsync(currentStatus, generation)));
+                byte currentStatus;
+                if (!_acPowerStatusMonitor.TryGetCurrentStatus(out currentStatus) ||
+                    (currentStatus != 0 && currentStatus != 1))
+                    return;
+
+                ProcessAcTransitionAsync(currentStatus, generation);
+            }));
         }
 
         private void CancelPendingPowerReconciliation()
@@ -643,31 +753,92 @@ namespace LenovoController
 
         private void radioAlwaysOnUsb_Checked(object sender, RoutedEventArgs e)
         {
-            _alwaysOnUsbFeature.SetState((AlwaysOnUsbState) Array.IndexOf(_alwaysOnUsbButtons, sender));
+            if (_isSyncingNonBatteryUi)
+                return;
+
+            int index = Array.IndexOf(_alwaysOnUsbButtons, sender);
+            if (index < 0)
+                return;
+
+            AlwaysOnUsbState requestedState = (AlwaysOnUsbState) index;
+            try
+            {
+                _alwaysOnUsbFeature.SetState(requestedState);
+            }
+            catch (Exception exception)
+            {
+                Trace.TraceError("Could not set Always on USB to {0}: {1}", requestedState, exception);
+                TryResyncRadioGroup(
+                    _alwaysOnUsbButtons,
+                    () => (int) _alwaysOnUsbFeature.GetState(),
+                    "Always on USB");
+            }
         }
 
         private void chkOverDrive_Checked(object sender, RoutedEventArgs e)
         {
+            if (_isSyncingNonBatteryUi)
+                return;
+
             var state = chkOverDrive.IsChecked.GetValueOrDefault(false)
                 ? OverDriveState.On
                 : OverDriveState.Off;
-            _overDriveFeature.SetState(state);
+            try
+            {
+                _overDriveFeature.SetState(state);
+            }
+            catch (Exception exception)
+            {
+                Trace.TraceError("Could not set Over Drive to {0}: {1}", state, exception);
+                TryResyncCheckBox(
+                    chkOverDrive,
+                    () => _overDriveFeature.GetState() == OverDriveState.On,
+                    "Over Drive");
+            }
         }
 
         private void chkTouchpadLock_Checked(object sender, RoutedEventArgs e)
         {
+            if (_isSyncingNonBatteryUi)
+                return;
+
             var state = chkTouchpadLock.IsChecked.GetValueOrDefault(false)
                 ? TouchpadLockState.On
                 : TouchpadLockState.Off;
-            _touchpadLockFeature.SetState(state);
+            try
+            {
+                _touchpadLockFeature.SetState(state);
+            }
+            catch (Exception exception)
+            {
+                Trace.TraceError("Could not set Touchpad Lock to {0}: {1}", state, exception);
+                TryResyncCheckBox(
+                    chkTouchpadLock,
+                    () => _touchpadLockFeature.GetState() == TouchpadLockState.On,
+                    "Touchpad Lock");
+            }
         }
 
         private void chkFnLock_Checked(object sender, RoutedEventArgs e)
         {
+            if (_isSyncingNonBatteryUi)
+                return;
+
             var state = chkFnLock.IsChecked.GetValueOrDefault(false)
                 ? FnLockState.On
                 : FnLockState.Off;
-            _fnLockFeature.SetState(state);
+            try
+            {
+                _fnLockFeature.SetState(state);
+            }
+            catch (Exception exception)
+            {
+                Trace.TraceError("Could not set Fn Lock to {0}: {1}", state, exception);
+                TryResyncCheckBox(
+                    chkFnLock,
+                    () => _fnLockFeature.GetState() == FnLockState.On,
+                    "Fn Lock");
+            }
         }
     }
 }

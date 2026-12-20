@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Reflection;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
@@ -21,7 +22,7 @@ namespace LenovoController
 
         private readonly Application _application;
         private ResourceDictionary _activeThemeDictionary;
-        private bool _isDisposed;
+        private volatile bool _isDisposed;
 
         public ThemeManager()
         {
@@ -63,11 +64,6 @@ namespace LenovoController
                 Trace.TraceWarning("Could not set the window title bar theme (HRESULT 0x{0:X8}).", unchecked((uint) result));
         }
 
-        public void Shutdown()
-        {
-            Dispose();
-        }
-
         public void Dispose()
         {
             if (_isDisposed)
@@ -79,22 +75,42 @@ namespace LenovoController
 
         private static bool IsDarkModePreference()
         {
-            using (RegistryKey key = Registry.CurrentUser.OpenSubKey(PersonalizeRegistryPath))
+            try
             {
-                object value = key == null ? null : key.GetValue(AppsUseLightThemeValue);
-                return value is int && (int) value == 0;
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(PersonalizeRegistryPath))
+                {
+                    object value = key == null ? null : key.GetValue(AppsUseLightThemeValue);
+                    return value is int && (int) value == 0;
+                }
+            }
+            catch (Exception exception)
+            {
+                Trace.TraceWarning("Could not read Windows theme preference: {0}", exception);
+                return false;
             }
         }
 
         private void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
         {
-            if (_isDisposed || _application.Dispatcher.HasShutdownStarted ||
-                _application.Dispatcher.HasShutdownFinished)
+            if (_isDisposed)
                 return;
 
-            _application.Dispatcher.BeginInvoke(
-                DispatcherPriority.Background,
-                new Action(ApplyTheme));
+            Dispatcher dispatcher = _application.Dispatcher;
+            if (dispatcher == null || dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
+                return;
+
+            try
+            {
+                dispatcher.BeginInvoke(
+                    DispatcherPriority.Background,
+                    new Action(ApplyTheme));
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            catch (TaskCanceledException)
+            {
+            }
         }
 
         private static ResourceDictionary GetThemeDictionary(bool isDarkMode)
@@ -124,7 +140,8 @@ namespace LenovoController
 
         private void ApplyTheme()
         {
-            if (_isDisposed)
+            if (_isDisposed || _application.Dispatcher.HasShutdownStarted ||
+                _application.Dispatcher.HasShutdownFinished)
                 return;
 
             _isDarkMode = IsDarkModePreference();
