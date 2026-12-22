@@ -16,7 +16,7 @@ namespace LenovoController.Tests
             tests.Add(new TestCase("BatteryPolicy_ReplugAt60_AswRestoresUnlocked", ReplugAt60AswRestoresUnlocked));
             tests.Add(new TestCase("BatteryPolicy_UnknownBatteryOrAc_NoOpAndUnlocked", UnknownBatteryOrAc));
             tests.Add(new TestCase("BatteryPolicy_WriteFailureLatch_StopsRetryAndUnlocks", WriteFailureLatch));
-            tests.Add(new TestCase("BatteryPolicy_ExternalSwitchToNormalAt82_NeverLocks", ExternalSwitchToNormalNeverLocks));
+            tests.Add(new TestCase("BatteryPolicy_ExternalSwitchToNormalAt82_NeverLocks", ExternalSwitchToNormalAt82NeverLocks));
             tests.Add(new TestCase("BatteryPolicy_ResolveOverridePreference_SafeFallback", ResolveOverridePreference));
         }
 
