@@ -1,6 +1,7 @@
 using System;
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Interop;
 
 namespace LenovoController
 {
@@ -13,6 +14,8 @@ namespace LenovoController
 
     public partial class UpdateDialog : Window
     {
+        private HwndSource _hwndSource;
+
         internal UpdateDialogAction SelectedAction { get; private set; }
 
         public UpdateDialog(string currentVersionText, string latestVersionText)
@@ -28,12 +31,16 @@ namespace LenovoController
             base.OnSourceInitialized(e);
             ThemeManager.SetWindowCloak(this, true);
             ThemeManager.ApplyWindowTitleBarTheme(this);
+
+            _hwndSource = HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);
+            if (_hwndSource != null)
+                _hwndSource.AddHook(WindowProc);
         }
 
         protected override void OnContentRendered(EventArgs e)
         {
             base.OnContentRendered(e);
-            ThemeManager.SetWindowCloak(this, false);
+            ThemeManager.ScheduleUncloak(this);
         }
 
         protected override void OnClosing(CancelEventArgs e)
@@ -41,6 +48,34 @@ namespace LenovoController
             base.OnClosing(e);
             if (!e.Cancel)
                 ThemeManager.SetWindowCloak(this, true);
+        }
+
+        protected override void OnClosed(EventArgs e)
+        {
+            ThemeManager.CancelPendingUncloak(this);
+            if (_hwndSource != null)
+            {
+                _hwndSource.RemoveHook(WindowProc);
+                _hwndSource = null;
+            }
+
+            base.OnClosed(e);
+        }
+
+        private IntPtr WindowProc(
+            IntPtr hwnd,
+            int message,
+            IntPtr wParam,
+            IntPtr lParam,
+            ref bool handled)
+        {
+            if (message == Native.WM_ERASEBKGND && ThemeManager.TryHandleEraseBackground(hwnd, wParam))
+            {
+                handled = true;
+                return new IntPtr(1);
+            }
+
+            return IntPtr.Zero;
         }
 
         private void btnOpenRelease_Click(object sender, RoutedEventArgs e)

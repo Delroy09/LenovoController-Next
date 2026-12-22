@@ -4,6 +4,11 @@ All notable changes to LenovoController-Next are documented in this file.
 
 ## [Unreleased]
 
+- Hardened cold-launch dark-mode flicker across `MainWindow`, `SettingsWindow`, and `UpdateDialog` by handling `WM_ERASEBKGND` with cached theme-matched GDI brushes (High Contrast bypassed) and deferring uncloaking to the first `CompositionTarget.Rendering` tick plus local `DwmFlush()` with a `250 ms` fallback timer.
+- Added matching non-editable `ComboBox` and `ComboBoxItem` styles to `DarkTheme.xaml` and `LightTheme.xaml` with flat themed popups (no Aero drop-shadow bleed and no global `SystemColors` overrides).
+
+## [1.1.7]
+
 - Eliminated the brief dark-mode white flash when opening and closing windows by cloaking HWNDs with `DWMWA_CLOAK` until content renders and during teardown.
 
 ## [1.1.6]

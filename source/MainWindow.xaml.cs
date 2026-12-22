@@ -99,7 +99,7 @@ namespace LenovoController
         protected override void OnContentRendered(EventArgs e)
         {
             base.OnContentRendered(e);
-            ThemeManager.SetWindowCloak(this, false);
+            ThemeManager.ScheduleUncloak(this);
         }
 
         protected override void OnClosing(CancelEventArgs e)
@@ -114,6 +114,7 @@ namespace LenovoController
             base.OnStateChanged(e);
             if (WindowState == WindowState.Normal)
             {
+                ThemeManager.CancelPendingUncloak(this);
                 ThemeManager.SetWindowCloak(this, false);
                 ScheduleWindowSizeResync();
                 if (_pendingUpdateResult != null && !_isClosing && IsLoaded)
@@ -130,6 +131,7 @@ namespace LenovoController
         protected override void OnClosed(EventArgs e)
         {
             _isClosing = true;
+            ThemeManager.CancelPendingUncloak(this);
             _pendingUpdateResult = null;
             _manualOverrideGeneration++;
             _autoRestorePending = false;
@@ -177,6 +179,17 @@ namespace LenovoController
             IntPtr lParam,
             ref bool handled)
         {
+            if (message == Native.WM_ERASEBKGND)
+            {
+                if (ThemeManager.TryHandleEraseBackground(hwnd, wParam))
+                {
+                    handled = true;
+                    return new IntPtr(1);
+                }
+
+                return IntPtr.Zero;
+            }
+
             bool shouldResync = message == WmDisplayChange || message == WmDpiChanged;
             if (message == WmPowerBroadcast)
             {
@@ -195,7 +208,7 @@ namespace LenovoController
         {
             InitializeComponent();
 
-            mainWindow.Title += $" v{AssemblyName.GetAssemblyName(Assembly.GetExecutingAssembly().Location).Version.ToString(3)}";
+            mainWindow.Title += $" v{Assembly.GetExecutingAssembly().GetName().Version.ToString(3)}";
             _powerModeButtons = new[] {radioQuiet, radioBalance, radioPerformance};
             _batteryButtons = new[] {radioConservation, radioNormalCharge, radioRapidCharge};
             _alwaysOnUsbButtons = new[] {radioAlwaysOnUsbOff, radioAlwaysOnUsbOnWhenSleeping, radioAlwaysOnUsbOnAlways};
