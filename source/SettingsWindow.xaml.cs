@@ -21,6 +21,16 @@ namespace LenovoController
         {
             InitializeComponent();
             LoadStartupStatus(null);
+            _isSyncingUi = true;
+            try
+            {
+                chkForceConservationAbove76.IsChecked = BatteryAutomationPolicy.ReadForceConservationAbove76();
+            }
+            finally
+            {
+                _isSyncingUi = false;
+            }
+
             SelectUpdateFrequency(UpdateChecker.ReadUpdateCheckFrequency());
         }
 
@@ -305,6 +315,38 @@ namespace LenovoController
             {
                 Trace.TraceError("Could not migrate startup task path: {0}", exception);
                 LoadStartupStatus(exception.Message);
+            }
+        }
+
+        private void chkForceConservationAbove76_Click(object sender, RoutedEventArgs e)
+        {
+            if (_isSyncingUi)
+                return;
+
+            bool enabled = chkForceConservationAbove76.IsChecked.GetValueOrDefault(false);
+            try
+            {
+                BatteryAutomationPolicy.WriteForceConservationAbove76(enabled);
+                txtBatteryError.Text = string.Empty;
+                txtBatteryError.ToolTip = null;
+                txtBatteryError.Visibility = Visibility.Collapsed;
+            }
+            catch (Exception exception)
+            {
+                Trace.TraceError("Could not save battery override preference: {0}", exception);
+                _isSyncingUi = true;
+                try
+                {
+                    chkForceConservationAbove76.IsChecked = BatteryAutomationPolicy.ReadForceConservationAbove76();
+                }
+                finally
+                {
+                    _isSyncingUi = false;
+                }
+
+                txtBatteryError.Text = "Could not save setting";
+                txtBatteryError.ToolTip = exception.Message;
+                txtBatteryError.Visibility = Visibility.Visible;
             }
         }
 

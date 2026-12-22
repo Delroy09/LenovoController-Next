@@ -78,6 +78,28 @@
             </StackPanel>
         </GroupBox>
 
+        <GroupBox Header="Battery" Margin="0,0,0,10">
+            <StackPanel Margin="5">
+                <CheckBox x:Name="chkForceConservationAbove76"
+                          Content="Force Conservation above 76% on AC"
+                          HorizontalAlignment="Left"
+                          VerticalContentAlignment="Center"
+                          ToolTip="Automatically switches to Conservation Mode when plugged in above 76% (77-100%), independently of Auto-switch on AC. Disables Normal and Rapid Charge while active."
+                          Click="chkForceConservationAbove76_Click" />
+                <TextBlock Margin="22,4,0,0"
+                           FontSize="12"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource DisabledTextBrush}"
+                           Text="Works independently of Auto-switch on AC; locks Normal and Rapid Charge while active." />
+                <TextBlock x:Name="txtBatteryError"
+                           Margin="4,6,0,0"
+                           FontSize="12"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource PrimaryTextBrush}"
+                           Visibility="Collapsed" />
+            </StackPanel>
+        </GroupBox>
+
         <GroupBox Header="Updates" Margin="0,0,0,12">
             <StackPanel Margin="5">
                 <Grid>

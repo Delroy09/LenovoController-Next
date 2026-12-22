@@ -50,6 +50,7 @@ namespace LenovoController.Tests
             var tests = new List<TestCase>();
             StartupTaskManagerTests.Register(tests);
             UpdateCheckerTests.Register(tests);
+            BatteryAutomationPolicyTests.Register(tests);
 
             int passed = 0;
             int failed = 0;

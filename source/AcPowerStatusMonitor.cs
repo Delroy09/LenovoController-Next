@@ -6,6 +6,18 @@ using System.Windows.Threading;
 
 namespace LenovoController
 {
+    internal struct PowerSnapshot
+    {
+        internal PowerSnapshot(byte acLineStatus, byte batteryLifePercent)
+        {
+            AcLineStatus = acLineStatus;
+            BatteryLifePercent = batteryLifePercent;
+        }
+
+        internal byte AcLineStatus { get; private set; }
+        internal byte BatteryLifePercent { get; private set; }
+    }
+
     internal sealed class AcPowerStatusChangedEventArgs : EventArgs
     {
         internal AcPowerStatusChangedEventArgs(byte currentStatus)
@@ -16,31 +28,62 @@ namespace LenovoController
         internal byte CurrentStatus { get; private set; }
     }
 
+    internal sealed class PowerSnapshotChangedEventArgs : EventArgs
+    {
+        internal PowerSnapshotChangedEventArgs(
+            PowerSnapshot snapshot,
+            byte previousAcLineStatus,
+            bool acChanged,
+            bool batteryPercentChanged,
+            bool isResume)
+        {
+            Snapshot = snapshot;
+            PreviousAcLineStatus = previousAcLineStatus;
+            AcChanged = acChanged;
+            BatteryPercentChanged = batteryPercentChanged;
+            IsResume = isResume;
+        }
+
+        internal PowerSnapshot Snapshot { get; private set; }
+        internal byte PreviousAcLineStatus { get; private set; }
+        internal bool AcChanged { get; private set; }
+        internal bool BatteryPercentChanged { get; private set; }
+        internal bool IsResume { get; private set; }
+    }
+
     internal sealed class AcPowerStatusMonitor : IDisposable
     {
         internal const int AcDebounceMs = 750;
         internal const int ResumeDebounceMs = 1500;
         internal const int VerifyDelayMs = 200;
         internal const int VerifyRetryDelayMs = 250;
+        internal const byte AcLineOffline = 0;
+        internal const byte AcLineOnline = 1;
+        internal const byte AcLineUnknown = 255;
+        internal const byte BatteryPercentUnknown = 255;
 
         private const int WmPowerBroadcast = 0x0218;
+        private const int PbtApmResumeSuspend = 0x0007;
         private const int PbtApmPowerStatusChange = 0x000A;
         private const int PbtApmResumeAutomatic = 0x0012;
         private const int PbtPowerSettingChange = 0x8013;
         private const int DeviceNotifyWindowHandle = 0;
-        private const byte AcLineOffline = 0;
-        private const byte AcLineOnline = 1;
-        private const byte AcLineUnknown = 255;
 
         private static readonly Guid AcDcPowerSource =
             new Guid("5D3E9A59-E9D5-4B00-A6BD-FF34FF516548");
+        private static readonly Guid BatteryPercentageRemaining =
+            new Guid("A7AD8041-B45A-4CAE-87A3-EECBB468A9E1");
 
         private readonly DispatcherTimer _debounceTimer;
         private HwndSource _source;
         private IntPtr _notificationHandle;
+        private IntPtr _batteryPercentNotificationHandle;
         private DateTime _debounceDeadlineUtc;
         private byte? _lastKnownAcStatus;
+        private byte? _lastKnownBatteryPercent;
         private bool _awaitingInitialAcNotification;
+        private bool _awaitingInitialBatteryPercentNotification;
+        private bool _pendingResume;
         private bool _isDisposed;
 
         internal AcPowerStatusMonitor(Dispatcher dispatcher)
@@ -50,6 +93,7 @@ namespace LenovoController
         }
 
         internal event EventHandler<AcPowerStatusChangedEventArgs> StatusChanged;
+        internal event EventHandler<PowerSnapshotChangedEventArgs> PowerSnapshotChanged;
 
         internal void Start(IntPtr windowHandle)
         {
@@ -67,11 +111,11 @@ namespace LenovoController
             _source.AddHook(WindowProc);
             RefreshBaseline();
 
-            Guid powerSettingGuid = AcDcPowerSource;
+            Guid acGuid = AcDcPowerSource;
             _awaitingInitialAcNotification = true;
             _notificationHandle = RegisterPowerSettingNotification(
                 windowHandle,
-                ref powerSettingGuid,
+                ref acGuid,
                 DeviceNotifyWindowHandle);
 
             if (_notificationHandle == IntPtr.Zero)
@@ -81,18 +125,47 @@ namespace LenovoController
                     "Could not register for AC power notifications. Win32 error: {0}",
                     Marshal.GetLastWin32Error());
             }
+
+            Guid batteryPercentGuid = BatteryPercentageRemaining;
+            _awaitingInitialBatteryPercentNotification = true;
+            _batteryPercentNotificationHandle = RegisterPowerSettingNotification(
+                windowHandle,
+                ref batteryPercentGuid,
+                DeviceNotifyWindowHandle);
+
+            if (_batteryPercentNotificationHandle == IntPtr.Zero)
+            {
+                _awaitingInitialBatteryPercentNotification = false;
+                Trace.TraceWarning(
+                    "Could not register for battery percentage notifications. Win32 error: {0}",
+                    Marshal.GetLastWin32Error());
+            }
         }
 
         internal void CancelPendingCheckAndRefreshBaseline()
         {
             _debounceTimer.Stop();
             _debounceDeadlineUtc = DateTime.MinValue;
+            _pendingResume = false;
             RefreshBaseline();
         }
 
         internal bool TryGetCurrentStatus(out byte status)
         {
-            return TryReadAcLineStatus(out status);
+            PowerSnapshot snapshot;
+            if (!TryGetCurrentPowerSnapshot(out snapshot))
+            {
+                status = AcLineUnknown;
+                return false;
+            }
+
+            status = snapshot.AcLineStatus;
+            return true;
+        }
+
+        internal bool TryGetCurrentPowerSnapshot(out PowerSnapshot snapshot)
+        {
+            return TryReadPowerSnapshot(out snapshot);
         }
 
         public void Dispose()
@@ -116,6 +189,18 @@ namespace LenovoController
                 _notificationHandle = IntPtr.Zero;
             }
 
+            if (_batteryPercentNotificationHandle != IntPtr.Zero)
+            {
+                if (!UnregisterPowerSettingNotification(_batteryPercentNotificationHandle))
+                {
+                    Trace.TraceWarning(
+                        "Could not unregister battery percentage notifications. Win32 error: {0}",
+                        Marshal.GetLastWin32Error());
+                }
+
+                _batteryPercentNotificationHandle = IntPtr.Zero;
+            }
+
             if (_source != null)
             {
                 _source.RemoveHook(WindowProc);
@@ -123,7 +208,7 @@ namespace LenovoController
             }
         }
 
-        private static bool TryReadAcLineStatus(out byte status)
+        private static bool TryReadPowerSnapshot(out PowerSnapshot snapshot)
         {
             SystemPowerStatus powerStatus;
             if (!GetSystemPowerStatus(out powerStatus))
@@ -131,22 +216,24 @@ namespace LenovoController
                 Trace.TraceWarning(
                     "Could not read AC power status. Win32 error: {0}",
                     Marshal.GetLastWin32Error());
-                status = AcLineUnknown;
+                snapshot = new PowerSnapshot(AcLineUnknown, BatteryPercentUnknown);
                 return false;
             }
 
-            status = powerStatus.ACLineStatus;
+            snapshot = new PowerSnapshot(powerStatus.ACLineStatus, powerStatus.BatteryLifePercent);
             return true;
         }
 
         private void RefreshBaseline()
         {
-            byte status;
-            if (TryReadAcLineStatus(out status) &&
-                (status == AcLineOffline || status == AcLineOnline))
-            {
-                _lastKnownAcStatus = status;
-            }
+            PowerSnapshot snapshot;
+            if (!TryReadPowerSnapshot(out snapshot))
+                return;
+
+            if (snapshot.AcLineStatus == AcLineOffline || snapshot.AcLineStatus == AcLineOnline)
+                _lastKnownAcStatus = snapshot.AcLineStatus;
+            if (snapshot.BatteryLifePercent <= 100)
+                _lastKnownBatteryPercent = snapshot.BatteryLifePercent;
         }
 
         private IntPtr WindowProc(
@@ -165,13 +252,13 @@ namespace LenovoController
                 if (lParam == IntPtr.Zero)
                     return IntPtr.Zero;
 
+                Guid powerSetting;
                 try
                 {
                     var setting = (PowerBroadcastSetting) Marshal.PtrToStructure(
                         lParam,
                         typeof(PowerBroadcastSetting));
-                    if (setting.PowerSetting != AcDcPowerSource)
-                        return IntPtr.Zero;
+                    powerSetting = setting.PowerSetting;
                 }
                 catch (Exception exception)
                 {
@@ -179,24 +266,38 @@ namespace LenovoController
                     return IntPtr.Zero;
                 }
 
-                if (_awaitingInitialAcNotification)
+                if (powerSetting == AcDcPowerSource)
                 {
-                    _awaitingInitialAcNotification = false;
-                    RefreshBaseline();
-                    return IntPtr.Zero;
-                }
+                    if (_awaitingInitialAcNotification)
+                    {
+                        _awaitingInitialAcNotification = false;
+                        RefreshBaseline();
+                        return IntPtr.Zero;
+                    }
 
-                ScheduleDebounce(AcDebounceMs);
+                    ScheduleDebounce(AcDebounceMs);
+                }
+                else if (powerSetting == BatteryPercentageRemaining)
+                {
+                    if (_awaitingInitialBatteryPercentNotification)
+                    {
+                        _awaitingInitialBatteryPercentNotification = false;
+                        RefreshBaseline();
+                        return IntPtr.Zero;
+                    }
+
+                    ScheduleDebounce(AcDebounceMs);
+                }
             }
             else if (powerEvent == PbtApmPowerStatusChange)
             {
-                if (!_awaitingInitialAcNotification)
+                if (!_awaitingInitialAcNotification || !_awaitingInitialBatteryPercentNotification)
                     ScheduleDebounce(AcDebounceMs);
             }
-            else if (powerEvent == PbtApmResumeAutomatic)
+            else if (powerEvent == PbtApmResumeAutomatic || powerEvent == PbtApmResumeSuspend)
             {
-                if (!_awaitingInitialAcNotification)
-                    ScheduleDebounce(ResumeDebounceMs);
+                _pendingResume = true;
+                ScheduleDebounce(ResumeDebounceMs);
             }
 
             return IntPtr.Zero;
@@ -222,25 +323,70 @@ namespace LenovoController
             _debounceTimer.Stop();
             _debounceDeadlineUtc = DateTime.MinValue;
 
-            byte currentStatus;
-            if (!TryReadAcLineStatus(out currentStatus) ||
-                (currentStatus != AcLineOffline && currentStatus != AcLineOnline))
+            bool isResume = _pendingResume;
+            _pendingResume = false;
+
+            PowerSnapshot snapshot;
+            if (!TryReadPowerSnapshot(out snapshot))
                 return;
 
-            if (!_lastKnownAcStatus.HasValue)
+            bool hasValidAc = snapshot.AcLineStatus == AcLineOffline ||
+                              snapshot.AcLineStatus == AcLineOnline;
+            bool hasValidPercent = snapshot.BatteryLifePercent <= 100;
+
+            byte previousAc = _lastKnownAcStatus.HasValue
+                ? _lastKnownAcStatus.Value
+                : AcLineUnknown;
+            bool acChanged = false;
+            if (hasValidAc)
             {
-                _lastKnownAcStatus = currentStatus;
-                return;
+                if (!_lastKnownAcStatus.HasValue)
+                {
+                    _lastKnownAcStatus = snapshot.AcLineStatus;
+                }
+                else if (_lastKnownAcStatus.Value != snapshot.AcLineStatus)
+                {
+                    _lastKnownAcStatus = snapshot.AcLineStatus;
+                    acChanged = true;
+                }
             }
 
-            byte previousStatus = _lastKnownAcStatus.Value;
-            if (previousStatus == currentStatus)
-                return;
+            bool batteryPercentChanged = false;
+            if (hasValidPercent)
+            {
+                if (!_lastKnownBatteryPercent.HasValue)
+                {
+                    _lastKnownBatteryPercent = snapshot.BatteryLifePercent;
+                }
+                else if (_lastKnownBatteryPercent.Value != snapshot.BatteryLifePercent)
+                {
+                    _lastKnownBatteryPercent = snapshot.BatteryLifePercent;
+                    batteryPercentChanged = true;
+                }
+            }
 
-            _lastKnownAcStatus = currentStatus;
-            EventHandler<AcPowerStatusChangedEventArgs> handler = StatusChanged;
-            if (handler != null)
-                handler(this, new AcPowerStatusChangedEventArgs(currentStatus));
+            if (acChanged)
+            {
+                EventHandler<AcPowerStatusChangedEventArgs> acHandler = StatusChanged;
+                if (acHandler != null)
+                    acHandler(this, new AcPowerStatusChangedEventArgs(snapshot.AcLineStatus));
+            }
+
+            if (acChanged || batteryPercentChanged || isResume)
+            {
+                EventHandler<PowerSnapshotChangedEventArgs> snapshotHandler = PowerSnapshotChanged;
+                if (snapshotHandler != null)
+                {
+                    snapshotHandler(
+                        this,
+                        new PowerSnapshotChangedEventArgs(
+                            snapshot,
+                            previousAc,
+                            acChanged,
+                            batteryPercentChanged,
+                            isResume));
+                }
+            }
         }
 
         [StructLayout(LayoutKind.Sequential)]

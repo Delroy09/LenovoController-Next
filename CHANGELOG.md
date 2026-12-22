@@ -4,6 +4,13 @@ All notable changes to LenovoController-Next are documented in this file.
 
 ## [Unreleased]
 
+- Extended `AcPowerStatusMonitor` with zero-polling `GUID_BATTERY_PERCENTAGE_REMAINING` and `PBT_APMRESUMESUSPEND` monitoring, independent initial-notification guards, `PowerSnapshot`, and a coalesced `PowerSnapshotChanged` event.
+- Made `EnergyDrv` feature initialization lazy and cold-boot safe in `MainWindow` so a delayed driver at logon never crashes startup into `Environment.Exit(-1)`.
+- Added opt-in **Force Conservation above 76% on AC** (`ForceConservationAbove76`, `REG_DWORD`, independent of **Auto-switch on AC**) in Settings, locking `Normal` and `Rapid Charge` only while active in `Conservation` with a write-failure latch, read-only `Refresh()`, and unified `_isAutomationBusy` coordination.
+- Added 11 deterministic battery automation state-matrix regression tests (`tests/BatteryAutomationPolicyTests.cs`) to the zero-NuGet CI test runner.
+
+## [1.1.8]
+
 - Hardened cold-launch dark-mode flicker across `MainWindow`, `SettingsWindow`, and `UpdateDialog` by handling `WM_ERASEBKGND` with cached theme-matched GDI brushes (High Contrast bypassed) and deferring uncloaking to the first `CompositionTarget.Rendering` tick plus local `DwmFlush()` with a `250 ms` fallback timer.
 - Added matching non-editable `ComboBox` and `ComboBoxItem` styles to `DarkTheme.xaml` and `LightTheme.xaml` with flat themed popups (no Aero drop-shadow bleed and no global `SystemColors` overrides).
 - Added native Task Scheduler startup delay (`None`, `10s`, `15s`, `30s`, `60s`, plus preservation of custom externally edited delays and path-mismatch protection) via `<Delay>` after `<UserId>` inside `<LogonTrigger>`.

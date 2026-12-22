@@ -20,25 +20,30 @@ namespace LenovoController
     public partial class MainWindow : Window
     {
         private readonly RadioButton[] _alwaysOnUsbButtons;
-        private readonly AlwaysOnUsbFeature _alwaysOnUsbFeature = new AlwaysOnUsbFeature();
+        private AlwaysOnUsbFeature _alwaysOnUsbFeature;
         private readonly RadioButton[] _batteryButtons;
-        private readonly BatteryFeature _batteryFeature = new BatteryFeature();
+        private BatteryFeature _batteryFeature;
         private readonly RadioButton[] _powerModeButtons;
         private readonly PowerModeFeature _powerModeFeature = new PowerModeFeature();
-        private readonly FnLockFeature _fnLockFeature = new FnLockFeature();
+        private FnLockFeature _fnLockFeature;
         private readonly OverDriveFeature _overDriveFeature = new OverDriveFeature();
         private readonly TouchpadLockFeature _touchpadLockFeature = new TouchpadLockFeature();
         private AcPowerStatusMonitor _acPowerStatusMonitor;
         private HwndSource _windowSizingHwndSource;
         private bool _autoSwitchEnabled;
+        private bool _batteryOverrideEnabled;
         private bool _autoRestorePending;
+        private bool _isOverrideLockActive;
+        private bool _overrideWriteFailedLatched;
         private bool _batteryFeatureAvailable;
+        private BatteryState? _lastKnownBatteryState;
         private bool _powerMonitoringAvailable;
         private bool _isSyncingBatteryUi;
         private bool _isSyncingNonBatteryUi;
         private bool _isAutomationBusy;
         private bool _manualBatteryChangeDuringAutomation;
-        private bool _reconcileAcAfterBusy;
+        private bool _reconcilePowerAfterBusy;
+        private bool _reconcilePendingAcChanged;
         private bool _isClosing;
         private bool _isWindowSizeResyncQueued;
         private bool _hasStartedStartupUpdateCheck;
@@ -65,6 +70,8 @@ namespace LenovoController
         private const string AutoStatusToolTip =
             "Switched from Conservation to Normal on unplug. Keep LenovoController-Next open (or minimized) " +
             "to auto-restore Conservation on AC; closing the app leaves Normal active.";
+        private const string OverrideActiveToolTip =
+            "Battery Override is active above 76% on AC. Disable Override in Settings to select Normal or Rapid Charge.";
 
         protected override void OnSourceInitialized(EventArgs e)
         {
@@ -78,20 +85,42 @@ namespace LenovoController
                 _windowSizingHwndSource.AddHook(WindowSizingWindowProc);
 
             _acPowerStatusMonitor = new AcPowerStatusMonitor(Dispatcher);
-            _acPowerStatusMonitor.StatusChanged += AcPowerStatusMonitor_StatusChanged;
+            _acPowerStatusMonitor.PowerSnapshotChanged += AcPowerStatusMonitor_PowerSnapshotChanged;
             try
             {
                 _acPowerStatusMonitor.Start(new System.Windows.Interop.WindowInteropHelper(this).Handle);
                 _powerMonitoringAvailable = true;
-                chkAutoBatterySwitch.IsEnabled = _batteryFeatureAvailable;
+                UpdateOverrideLockFromCurrentSnapshot(_lastKnownBatteryState);
+
+                Dispatcher.BeginInvoke(
+                    DispatcherPriority.Background,
+                    new Action(() =>
+                    {
+                        if (_isClosing || !_powerMonitoringAvailable || _acPowerStatusMonitor == null)
+                            return;
+
+                        if (!_batteryOverrideEnabled && _batteryFeatureAvailable)
+                            return;
+
+                        PowerSnapshot snapshot;
+                        if (_acPowerStatusMonitor.TryGetCurrentPowerSnapshot(out snapshot))
+                        {
+                            EvaluateBatteryAutomationAsync(
+                                snapshot,
+                                false,
+                                _manualOverrideGeneration,
+                                true);
+                        }
+                    }));
             }
             catch (Exception exception)
             {
                 Trace.TraceError("Could not start AC power monitoring: {0}", exception);
                 _powerMonitoringAvailable = false;
                 _autoSwitchEnabled = false;
+                _isOverrideLockActive = false;
                 chkAutoBatterySwitch.IsChecked = false;
-                chkAutoBatterySwitch.IsEnabled = false;
+                ApplyBatteryButtonsEnabledState();
                 SetStatusMessage("Auto-switch unavailable", exception.Message);
             }
         }
@@ -135,11 +164,13 @@ namespace LenovoController
             _pendingUpdateResult = null;
             _manualOverrideGeneration++;
             _autoRestorePending = false;
-            _reconcileAcAfterBusy = false;
+            _isOverrideLockActive = false;
+            _reconcilePowerAfterBusy = false;
+            _reconcilePendingAcChanged = false;
 
             if (_acPowerStatusMonitor != null)
             {
-                _acPowerStatusMonitor.StatusChanged -= AcPowerStatusMonitor_StatusChanged;
+                _acPowerStatusMonitor.PowerSnapshotChanged -= AcPowerStatusMonitor_PowerSnapshotChanged;
                 _acPowerStatusMonitor.Dispose();
                 _acPowerStatusMonitor = null;
             }
@@ -213,6 +244,7 @@ namespace LenovoController
             _batteryButtons = new[] {radioConservation, radioNormalCharge, radioRapidCharge};
             _alwaysOnUsbButtons = new[] {radioAlwaysOnUsbOff, radioAlwaysOnUsbOnWhenSleeping, radioAlwaysOnUsbOnAlways};
             _autoSwitchEnabled = ReadAutoSwitchPreference();
+            _batteryOverrideEnabled = BatteryAutomationPolicy.ReadForceConservationAbove76();
             chkAutoBatterySwitch.IsChecked = _autoSwitchEnabled;
             chkAutoBatterySwitch.ToolTip = AutoSwitchToolTip;
             Loaded += MainWindow_Loaded;
@@ -345,7 +377,7 @@ namespace LenovoController
                 new FeatureCheck(
                     () =>
                     {
-                        AlwaysOnUsbState state = _alwaysOnUsbFeature.GetState();
+                        AlwaysOnUsbState state = TryGetAlwaysOnUsbFeature().GetState();
                         int index = (int) state;
                         if (index < 0 || index >= _alwaysOnUsbButtons.Length)
                             throw new InvalidOperationException("Unexpected Always on USB state: " + state);
@@ -373,7 +405,7 @@ namespace LenovoController
                 new FeatureCheck(
                     () =>
                     {
-                        bool isChecked = _fnLockFeature.GetState() == FnLockState.On;
+                        bool isChecked = TryGetFnLockFeature().GetState() == FnLockState.On;
                         chkFnLock.IsEnabled = true;
                         SyncNonBatteryUi(() => chkFnLock.IsChecked = isChecked);
                     },
@@ -394,17 +426,101 @@ namespace LenovoController
             }
         }
 
+        private BatteryFeature TryGetBatteryFeature()
+        {
+            if (_batteryFeature == null)
+                _batteryFeature = new BatteryFeature();
+
+            return _batteryFeature;
+        }
+
+        private AlwaysOnUsbFeature TryGetAlwaysOnUsbFeature()
+        {
+            if (_alwaysOnUsbFeature == null)
+                _alwaysOnUsbFeature = new AlwaysOnUsbFeature();
+
+            return _alwaysOnUsbFeature;
+        }
+
+        private FnLockFeature TryGetFnLockFeature()
+        {
+            if (_fnLockFeature == null)
+                _fnLockFeature = new FnLockFeature();
+
+            return _fnLockFeature;
+        }
+
+        private void ApplyBatteryButtonsEnabledState()
+        {
+            if (!_batteryFeatureAvailable)
+            {
+                DisableControls(_batteryButtons);
+                chkAutoBatterySwitch.IsEnabled = false;
+                return;
+            }
+
+            chkAutoBatterySwitch.IsEnabled = _powerMonitoringAvailable;
+            if (_isOverrideLockActive)
+            {
+                radioConservation.IsEnabled = true;
+                radioNormalCharge.IsEnabled = false;
+                radioRapidCharge.IsEnabled = false;
+                return;
+            }
+
+            SetControlsEnabled(_batteryButtons, true);
+        }
+
+        private void UpdateOverrideLockFromCurrentSnapshot(BatteryState? hardwareState)
+        {
+            PowerSnapshot snapshot;
+            if (_acPowerStatusMonitor == null ||
+                !_acPowerStatusMonitor.TryGetCurrentPowerSnapshot(out snapshot))
+            {
+                _isOverrideLockActive = false;
+                ApplyBatteryButtonsEnabledState();
+                UpdateAutoStatus();
+                return;
+            }
+
+            UpdateOverrideLockState(hardwareState, snapshot, true);
+        }
+
+        private void UpdateOverrideLockState(
+            BatteryState? hardwareState,
+            PowerSnapshot snapshot,
+            bool hasSnapshot)
+        {
+            if (!hasSnapshot)
+            {
+                _isOverrideLockActive = false;
+                ApplyBatteryButtonsEnabledState();
+                UpdateAutoStatus();
+                return;
+            }
+
+            _isOverrideLockActive = BatteryAutomationPolicy.ShouldLockNonConservationModes(
+                _batteryOverrideEnabled,
+                _batteryFeatureAvailable,
+                hardwareState,
+                snapshot.AcLineStatus,
+                snapshot.BatteryLifePercent,
+                _overrideWriteFailedLatched);
+            ApplyBatteryButtonsEnabledState();
+            UpdateAutoStatus();
+        }
+
         private void RefreshBatteryState()
         {
             if (_isAutomationBusy)
                 return;
 
+            _overrideWriteFailedLatched = false;
             try
             {
-                BatteryState state = _batteryFeature.GetState();
+                BatteryState state = TryGetBatteryFeature().GetState();
                 _batteryFeatureAvailable = true;
-                SetControlsEnabled(_batteryButtons, true);
-                chkAutoBatterySwitch.IsEnabled = _powerMonitoringAvailable;
+                _lastKnownBatteryState = state;
                 SetBatterySelection(state);
 
                 if (_autoRestorePending && state != BatteryState.Normal)
@@ -416,15 +532,16 @@ namespace LenovoController
                 if (_powerMonitoringAvailable)
                     ClearStatusMessage();
 
-                UpdateAutoStatus();
+                UpdateOverrideLockFromCurrentSnapshot(state);
             }
             catch (Exception exception)
             {
                 Trace.TraceInformation("Could not refresh battery mode: " + exception);
                 _batteryFeatureAvailable = false;
+                _lastKnownBatteryState = null;
+                _isOverrideLockActive = false;
                 _autoRestorePending = false;
-                SetControlsEnabled(_batteryButtons, false);
-                chkAutoBatterySwitch.IsEnabled = false;
+                ApplyBatteryButtonsEnabledState();
                 ClearStatusMessage();
                 SetStatusMessage("Battery mode unavailable", exception.Message);
                 if (_acPowerStatusMonitor != null)
@@ -518,6 +635,40 @@ namespace LenovoController
             };
             settingsWindow.ShowDialog();
 
+            bool updatedOverrideEnabled = BatteryAutomationPolicy.ReadForceConservationAbove76();
+            if (updatedOverrideEnabled != _batteryOverrideEnabled)
+            {
+                _batteryOverrideEnabled = updatedOverrideEnabled;
+                _overrideWriteFailedLatched = false;
+                _manualOverrideGeneration++;
+                ClearStatusMessage();
+
+                if (!_batteryOverrideEnabled)
+                {
+                    _isOverrideLockActive = false;
+                    ApplyBatteryButtonsEnabledState();
+                    UpdateAutoStatus();
+                }
+                else if (_isAutomationBusy)
+                {
+                    _reconcilePowerAfterBusy = true;
+                    _reconcilePendingAcChanged = false;
+                    _reconcileGeneration = _manualOverrideGeneration;
+                }
+                else if (_powerMonitoringAvailable && _acPowerStatusMonitor != null)
+                {
+                    PowerSnapshot snapshot;
+                    if (_acPowerStatusMonitor.TryGetCurrentPowerSnapshot(out snapshot))
+                    {
+                        EvaluateBatteryAutomationAsync(
+                            snapshot,
+                            false,
+                            _manualOverrideGeneration,
+                            true);
+                    }
+                }
+            }
+
             if (_pendingUpdateResult != null && !_isClosing && WindowState == WindowState.Normal && IsVisible)
             {
                 UpdateCheckResult pending = _pendingUpdateResult;
@@ -558,18 +709,22 @@ namespace LenovoController
             _manualOverrideGeneration++;
             _manualBatteryChangeDuringAutomation = _isAutomationBusy;
             _autoRestorePending = false;
+            _overrideWriteFailedLatched = false;
+            _isOverrideLockActive = false;
             ClearStatusMessage();
             CancelPendingPowerReconciliation();
 
             BatteryState requestedState = (BatteryState) Array.IndexOf(_batteryButtons, sender);
             try
             {
-                BatteryState currentState = _batteryFeature.GetState();
+                BatteryFeature batteryFeature = TryGetBatteryFeature();
+                BatteryState currentState = batteryFeature.GetState();
                 if (currentState != requestedState)
-                    _batteryFeature.SetState(requestedState);
+                    batteryFeature.SetState(requestedState);
 
                 _batteryFeatureAvailable = true;
-                UpdateAutoStatus();
+                _lastKnownBatteryState = requestedState;
+                UpdateOverrideLockFromCurrentSnapshot(requestedState);
             }
             catch (Exception exception)
             {
@@ -588,6 +743,7 @@ namespace LenovoController
             _manualOverrideGeneration++;
             _manualBatteryChangeDuringAutomation = _isAutomationBusy;
             _autoRestorePending = false;
+            _overrideWriteFailedLatched = false;
             ClearStatusMessage();
             CancelPendingPowerReconciliation();
             UpdateAutoStatus();
@@ -665,60 +821,135 @@ namespace LenovoController
             }
         }
 
-        private void AcPowerStatusMonitor_StatusChanged(
+        private void AcPowerStatusMonitor_PowerSnapshotChanged(
             object sender,
-            AcPowerStatusChangedEventArgs e)
+            PowerSnapshotChangedEventArgs e)
         {
-            if (!_autoSwitchEnabled || !_batteryFeatureAvailable || _isClosing)
+            if (_isClosing)
                 return;
+
+            if (e.AcChanged || e.IsResume)
+                _overrideWriteFailedLatched = false;
+
+            if (!_autoSwitchEnabled && !_batteryOverrideEnabled)
+            {
+                _isOverrideLockActive = false;
+                ApplyBatteryButtonsEnabledState();
+                UpdateAutoStatus();
+                return;
+            }
 
             if (_isAutomationBusy)
             {
-                _reconcileAcAfterBusy = true;
+                _reconcilePowerAfterBusy = true;
+                _reconcilePendingAcChanged = _reconcilePendingAcChanged || e.AcChanged;
                 _reconcileGeneration = _manualOverrideGeneration;
                 return;
             }
 
-            ProcessAcTransitionAsync(e.CurrentStatus, _manualOverrideGeneration);
+            bool allowBatteryProbe = e.AcChanged || e.IsResume;
+            EvaluateBatteryAutomationAsync(
+                e.Snapshot,
+                e.AcChanged,
+                _manualOverrideGeneration,
+                allowBatteryProbe);
         }
 
-        private async void ProcessAcTransitionAsync(byte acStatus, int generation)
+        private async void EvaluateBatteryAutomationAsync(
+            PowerSnapshot snapshot,
+            bool acChanged,
+            int generation,
+            bool allowBatteryProbe)
         {
-            if (_isClosing || _isAutomationBusy || generation != _manualOverrideGeneration ||
-                !_autoSwitchEnabled || !_batteryFeatureAvailable)
+            if (_isClosing || _isAutomationBusy || generation != _manualOverrideGeneration)
                 return;
 
-            bool isUnplugTransition = acStatus == 0;
-            BatteryState expectedState = isUnplugTransition
-                ? BatteryState.Conservation
-                : BatteryState.Normal;
-            BatteryState targetState = isUnplugTransition
-                ? BatteryState.Normal
-                : BatteryState.Conservation;
-
-            if (!isUnplugTransition && !_autoRestorePending)
+            if (!_autoSwitchEnabled && !_batteryOverrideEnabled)
+            {
+                _isOverrideLockActive = false;
+                ApplyBatteryButtonsEnabledState();
+                UpdateAutoStatus();
                 return;
+            }
+
+            if (!_batteryFeatureAvailable && !allowBatteryProbe)
+                return;
+
+            if (snapshot.AcLineStatus != AcPowerStatusMonitor.AcLineOffline &&
+                snapshot.AcLineStatus != AcPowerStatusMonitor.AcLineOnline)
+            {
+                _isOverrideLockActive = false;
+                ApplyBatteryButtonsEnabledState();
+                UpdateAutoStatus();
+                return;
+            }
+
+            bool overrideEligible = BatteryAutomationPolicy.IsOverrideEligible(
+                _batteryOverrideEnabled,
+                snapshot.AcLineStatus,
+                snapshot.BatteryLifePercent);
+
+            if (snapshot.AcLineStatus == AcPowerStatusMonitor.AcLineOnline &&
+                (!overrideEligible || _overrideWriteFailedLatched) &&
+                (!_autoSwitchEnabled || !_autoRestorePending))
+            {
+                _isOverrideLockActive = false;
+                ApplyBatteryButtonsEnabledState();
+                UpdateAutoStatus();
+                return;
+            }
+
+            if (snapshot.AcLineStatus == AcPowerStatusMonitor.AcLineOffline &&
+                (!_autoSwitchEnabled || !acChanged))
+            {
+                _isOverrideLockActive = false;
+                ApplyBatteryButtonsEnabledState();
+                UpdateAutoStatus();
+                return;
+            }
 
             _isAutomationBusy = true;
+            BatteryAutomationReason decisionReason = BatteryAutomationReason.None;
+            BatteryState? attemptedTarget = null;
             try
             {
-                BatteryState currentState = _batteryFeature.GetState();
-                if (_isClosing || generation != _manualOverrideGeneration ||
-                    !_autoSwitchEnabled || !_batteryFeatureAvailable)
+                BatteryFeature batteryFeature = TryGetBatteryFeature();
+                BatteryState currentState = batteryFeature.GetState();
+                _batteryFeatureAvailable = true;
+                _lastKnownBatteryState = currentState;
+
+                if (_isClosing || generation != _manualOverrideGeneration)
                     return;
 
-                if (currentState != expectedState)
+                BatteryAutomationDecision decision = BatteryAutomationPolicy.Evaluate(
+                    _batteryOverrideEnabled,
+                    _autoSwitchEnabled,
+                    _autoRestorePending,
+                    _overrideWriteFailedLatched,
+                    snapshot.AcLineStatus,
+                    snapshot.BatteryLifePercent,
+                    acChanged,
+                    currentState);
+
+                decisionReason = decision.Reason;
+                attemptedTarget = decision.TargetState;
+
+                if (!decision.TargetState.HasValue)
                 {
-                    if (!isUnplugTransition && _autoRestorePending)
+                    if (_autoRestorePending != decision.AutoRestorePending)
                     {
-                        _autoRestorePending = false;
-                        ClearStatusMessage();
+                        _autoRestorePending = decision.AutoRestorePending;
+                        if (!_autoRestorePending)
+                            ClearStatusMessage();
                     }
 
+                    SetBatterySelection(currentState);
+                    UpdateOverrideLockState(currentState, snapshot, true);
                     return;
                 }
 
-                _batteryFeature.SetState(targetState);
+                BatteryState targetState = decision.TargetState.Value;
+                batteryFeature.SetState(targetState);
                 await Task.Delay(AcPowerStatusMonitor.VerifyDelayMs);
 
                 if (_isClosing)
@@ -731,7 +962,7 @@ namespace LenovoController
                     return;
                 }
 
-                BatteryState verifiedState = _batteryFeature.GetState();
+                BatteryState verifiedState = batteryFeature.GetState();
                 if (verifiedState != targetState)
                 {
                     await Task.Delay(AcPowerStatusMonitor.VerifyRetryDelayMs);
@@ -744,88 +975,133 @@ namespace LenovoController
                         return;
                     }
 
-                    verifiedState = _batteryFeature.GetState();
+                    verifiedState = batteryFeature.GetState();
                 }
+
+                _batteryFeatureAvailable = true;
+                _lastKnownBatteryState = verifiedState;
+                SetBatterySelection(verifiedState);
 
                 if (verifiedState == targetState)
                 {
-                    _batteryFeatureAvailable = true;
-                    SetBatterySelection(verifiedState);
-                    if (isUnplugTransition)
-                    {
-                        _autoRestorePending = true;
-                        ClearStatusMessage();
-                    }
-                    else
-                    {
-                        _autoRestorePending = false;
-                        ClearStatusMessage();
-                    }
+                    _autoRestorePending = decision.AutoRestorePending;
+                    if (decisionReason == BatteryAutomationReason.OverrideAbove76)
+                        _overrideWriteFailedLatched = false;
 
-                    UpdateAutoStatus();
+                    ClearStatusMessage();
+                    UpdateOverrideLockState(verifiedState, snapshot, true);
                 }
                 else
                 {
                     _autoRestorePending = false;
-                    SetBatterySelection(verifiedState);
-                    SetStatusMessage(
-                        "Auto: Check mode",
-                        "The battery mode did not match the requested automatic change. Check the selected mode manually.");
+                    if (decisionReason == BatteryAutomationReason.OverrideAbove76)
+                    {
+                        _overrideWriteFailedLatched = true;
+                        _isOverrideLockActive = false;
+                        ApplyBatteryButtonsEnabledState();
+                        SetStatusMessage(
+                            "Override failed",
+                            "Battery mode did not switch to Conservation above 76% on AC. Check the selected mode manually.");
+                    }
+                    else
+                    {
+                        UpdateOverrideLockState(verifiedState, snapshot, true);
+                        SetStatusMessage(
+                            "Auto: Check mode",
+                            "The battery mode did not match the requested automatic change. Check the selected mode manually.");
+                    }
                 }
             }
             catch (Exception exception)
             {
                 Trace.TraceError(
-                    "Automatic battery mode change to {0} failed: {1}",
-                    targetState,
+                    "Automatic battery mode evaluation ({0}, target: {1}) failed: {2}",
+                    decisionReason,
+                    attemptedTarget.HasValue ? attemptedTarget.Value.ToString() : "none",
                     exception);
-                _autoRestorePending = false;
+
+                if (decisionReason == BatteryAutomationReason.OverrideAbove76)
+                {
+                    _overrideWriteFailedLatched = true;
+                    _isOverrideLockActive = false;
+                }
+
+                if (attemptedTarget.HasValue)
+                    _autoRestorePending = false;
+
                 if (_isClosing)
                     return;
 
-                SetStatusMessage(
-                    isUnplugTransition ? "Auto-switch failed" : "Auto-restore failed",
-                    exception.ToString());
-                TryRefreshBatterySelection();
+                if (decisionReason == BatteryAutomationReason.OverrideAbove76)
+                {
+                    ApplyBatteryButtonsEnabledState();
+                    SetStatusMessage("Override failed", exception.Message);
+                    TryRefreshBatterySelection();
+                }
+                else if (decisionReason == BatteryAutomationReason.AutoSwitchUnplug)
+                {
+                    SetStatusMessage("Auto-switch failed", exception.ToString());
+                    TryRefreshBatterySelection();
+                }
+                else if (decisionReason == BatteryAutomationReason.AutoSwitchRestore)
+                {
+                    SetStatusMessage("Auto-restore failed", exception.ToString());
+                    TryRefreshBatterySelection();
+                }
+                else
+                {
+                    _batteryFeatureAvailable = false;
+                    _lastKnownBatteryState = null;
+                    _isOverrideLockActive = false;
+                    ApplyBatteryButtonsEnabledState();
+                    SetStatusMessage("Battery mode unavailable", exception.Message);
+                }
             }
             finally
             {
                 _isAutomationBusy = false;
                 _manualBatteryChangeDuringAutomation = false;
-                ScheduleDeferredAcReconciliation();
+                ScheduleDeferredPowerReconciliation();
             }
         }
 
-        private void ScheduleDeferredAcReconciliation()
+        private void ScheduleDeferredPowerReconciliation()
         {
-            if (!_reconcileAcAfterBusy || _isClosing)
+            if (!_reconcilePowerAfterBusy || _isClosing)
                 return;
 
             int generation = _reconcileGeneration;
-            _reconcileAcAfterBusy = false;
-            if (generation != _manualOverrideGeneration || !_autoSwitchEnabled ||
-                !_batteryFeatureAvailable || _acPowerStatusMonitor == null)
+            bool acChanged = _reconcilePendingAcChanged;
+            _reconcilePowerAfterBusy = false;
+            _reconcilePendingAcChanged = false;
+            if (generation != _manualOverrideGeneration ||
+                (!_autoSwitchEnabled && !_batteryOverrideEnabled) ||
+                _acPowerStatusMonitor == null)
+            {
                 return;
+            }
 
             Dispatcher.BeginInvoke(new Action(() =>
             {
                 if (_isClosing || generation != _manualOverrideGeneration ||
-                    !_autoSwitchEnabled || !_batteryFeatureAvailable ||
+                    (!_autoSwitchEnabled && !_batteryOverrideEnabled) ||
                     _acPowerStatusMonitor == null)
+                {
+                    return;
+                }
+
+                PowerSnapshot snapshot;
+                if (!_acPowerStatusMonitor.TryGetCurrentPowerSnapshot(out snapshot))
                     return;
 
-                byte currentStatus;
-                if (!_acPowerStatusMonitor.TryGetCurrentStatus(out currentStatus) ||
-                    (currentStatus != 0 && currentStatus != 1))
-                    return;
-
-                ProcessAcTransitionAsync(currentStatus, generation);
+                EvaluateBatteryAutomationAsync(snapshot, acChanged, generation, acChanged);
             }));
         }
 
         private void CancelPendingPowerReconciliation()
         {
-            _reconcileAcAfterBusy = false;
+            _reconcilePowerAfterBusy = false;
+            _reconcilePendingAcChanged = false;
             if (_acPowerStatusMonitor != null)
                 _acPowerStatusMonitor.CancelPendingCheckAndRefreshBaseline();
         }
@@ -837,11 +1113,11 @@ namespace LenovoController
 
             try
             {
-                BatteryState state = _batteryFeature.GetState();
+                BatteryState state = TryGetBatteryFeature().GetState();
                 _batteryFeatureAvailable = true;
-                SetControlsEnabled(_batteryButtons, true);
-                chkAutoBatterySwitch.IsEnabled = _powerMonitoringAvailable;
+                _lastKnownBatteryState = state;
                 SetBatterySelection(state);
+                UpdateOverrideLockFromCurrentSnapshot(state);
             }
             catch (Exception exception)
             {
@@ -869,6 +1145,14 @@ namespace LenovoController
             {
                 txtBatteryAutoStatus.Text = _statusMessage;
                 txtBatteryAutoStatus.ToolTip = _statusToolTip;
+                txtBatteryAutoStatus.Visibility = Visibility.Visible;
+                return;
+            }
+
+            if (_isOverrideLockActive)
+            {
+                txtBatteryAutoStatus.Text = "Override active (>76%)";
+                txtBatteryAutoStatus.ToolTip = OverrideActiveToolTip;
                 txtBatteryAutoStatus.Visibility = Visibility.Visible;
                 return;
             }
@@ -912,14 +1196,14 @@ namespace LenovoController
             AlwaysOnUsbState requestedState = (AlwaysOnUsbState) index;
             try
             {
-                _alwaysOnUsbFeature.SetState(requestedState);
+                TryGetAlwaysOnUsbFeature().SetState(requestedState);
             }
             catch (Exception exception)
             {
                 Trace.TraceError("Could not set Always on USB to {0}: {1}", requestedState, exception);
                 TryResyncRadioGroup(
                     _alwaysOnUsbButtons,
-                    () => (int) _alwaysOnUsbFeature.GetState(),
+                    () => (int) TryGetAlwaysOnUsbFeature().GetState(),
                     "Always on USB");
             }
         }
@@ -978,14 +1262,14 @@ namespace LenovoController
                 : FnLockState.Off;
             try
             {
-                _fnLockFeature.SetState(state);
+                TryGetFnLockFeature().SetState(state);
             }
             catch (Exception exception)
             {
                 Trace.TraceError("Could not set Fn Lock to {0}: {1}", state, exception);
                 TryResyncCheckBox(
                     chkFnLock,
-                    () => _fnLockFeature.GetState() == FnLockState.On,
+                    () => TryGetFnLockFeature().GetState() == FnLockState.On,
                     "Fn Lock");
             }
         }
