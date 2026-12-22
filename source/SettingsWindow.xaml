@@ -14,7 +14,7 @@
         TextOptions.TextRenderingMode="ClearType"
         Background="{DynamicResource WindowBackgroundBrush}"
         Foreground="{DynamicResource PrimaryTextBrush}">
-    <StackPanel Margin="15" MinWidth="330" MaxWidth="400">
+    <StackPanel Margin="15" MinWidth="350" MaxWidth="420">
         <GroupBox Header="Startup" Margin="0,0,0,10">
             <StackPanel Margin="5">
                 <CheckBox x:Name="chkStartWithWindows"
@@ -29,6 +29,29 @@
                           VerticalContentAlignment="Center"
                           IsEnabled="False"
                           Click="chkStartMinimized_Click" />
+
+                <Grid Margin="22,8,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0"
+                               Margin="0,0,10,0"
+                               VerticalAlignment="Center"
+                               Text="Startup delay:" />
+                    <ComboBox Grid.Column="1"
+                              x:Name="cmbStartupDelay"
+                              MinWidth="140"
+                              HorizontalAlignment="Left"
+                              IsEnabled="False"
+                              SelectionChanged="cmbStartupDelay_SelectionChanged">
+                        <ComboBoxItem Content="None" Tag="0" />
+                        <ComboBoxItem Content="10 seconds" Tag="10" />
+                        <ComboBoxItem Content="15 seconds" Tag="15" />
+                        <ComboBoxItem Content="30 seconds" Tag="30" />
+                        <ComboBoxItem Content="60 seconds" Tag="60" />
+                    </ComboBox>
+                </Grid>
 
                 <StackPanel x:Name="pnlPathMismatch"
                             Margin="22,8,0,0"
@@ -57,11 +80,25 @@
 
         <GroupBox Header="Updates" Margin="0,0,0,12">
             <StackPanel Margin="5">
-                <CheckBox x:Name="chkCheckUpdatesOnStartup"
-                          Content="Check for updates weekly on startup"
-                          HorizontalAlignment="Left"
-                          VerticalContentAlignment="Center"
-                          Click="chkCheckUpdatesOnStartup_Click" />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0"
+                               Margin="0,0,10,0"
+                               VerticalAlignment="Center"
+                               Text="Check for updates:" />
+                    <ComboBox Grid.Column="1"
+                              x:Name="cmbUpdateFrequency"
+                              MinWidth="165"
+                              HorizontalAlignment="Left"
+                              SelectionChanged="cmbUpdateFrequency_SelectionChanged">
+                        <ComboBoxItem Content="Off (Manual only)" Tag="0" />
+                        <ComboBoxItem Content="Daily" Tag="1" />
+                        <ComboBoxItem Content="Weekly" Tag="2" />
+                    </ComboBox>
+                </Grid>
                 <Grid Margin="0,10,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />

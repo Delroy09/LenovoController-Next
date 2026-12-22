@@ -1,7 +1,9 @@
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Interop;
 
 namespace LenovoController
@@ -9,6 +11,9 @@ namespace LenovoController
     public partial class SettingsWindow : Window
     {
         private HwndSource _hwndSource;
+        private ComboBoxItem _customDelayItem;
+        private int _currentDelaySeconds;
+        private bool _isSyncingUi;
         private bool _isCheckingUpdates;
         private bool _isClosing;
 
@@ -16,7 +21,7 @@ namespace LenovoController
         {
             InitializeComponent();
             LoadStartupStatus(null);
-            chkCheckUpdatesOnStartup.IsChecked = UpdateChecker.ReadCheckUpdatesOnStartup();
+            SelectUpdateFrequency(UpdateChecker.ReadUpdateCheckFrequency());
         }
 
         protected override void OnSourceInitialized(EventArgs e)
@@ -75,9 +80,23 @@ namespace LenovoController
         private void LoadStartupStatus(string operationError)
         {
             StartupTaskStatus status = StartupTaskManager.QueryStatus();
-            chkStartWithWindows.IsChecked = status.IsEnabled;
-            chkStartMinimized.IsChecked = status.StartMinimized;
-            chkStartMinimized.IsEnabled = status.IsEnabled && status.MatchesCurrentExecutable;
+            bool controlsEnabled = status.IsEnabled && status.MatchesCurrentExecutable;
+
+            _isSyncingUi = true;
+            try
+            {
+                chkStartWithWindows.IsChecked = status.IsEnabled;
+                chkStartMinimized.IsChecked = status.StartMinimized;
+                chkStartMinimized.IsEnabled = controlsEnabled;
+
+                SelectStartupDelay(status.DelaySeconds);
+                cmbStartupDelay.IsEnabled = controlsEnabled;
+                _currentDelaySeconds = status.DelaySeconds;
+            }
+            finally
+            {
+                _isSyncingUi = false;
+            }
 
             if (status.IsEnabled && !status.MatchesCurrentExecutable)
             {
@@ -111,15 +130,114 @@ namespace LenovoController
             }
         }
 
+        private void SelectStartupDelay(int delaySeconds)
+        {
+            if (_customDelayItem != null)
+            {
+                cmbStartupDelay.Items.Remove(_customDelayItem);
+                _customDelayItem = null;
+            }
+
+            int targetSeconds = delaySeconds < 0 ? 0 : delaySeconds;
+            foreach (object obj in cmbStartupDelay.Items)
+            {
+                var item = obj as ComboBoxItem;
+                int itemSeconds;
+                if (item != null && TryParseTagInt(item.Tag, out itemSeconds) && itemSeconds == targetSeconds)
+                {
+                    cmbStartupDelay.SelectedItem = item;
+                    return;
+                }
+            }
+
+            _customDelayItem = new ComboBoxItem
+            {
+                Content = "Custom (" + targetSeconds.ToString(CultureInfo.InvariantCulture) + "s)",
+                Tag = targetSeconds.ToString(CultureInfo.InvariantCulture)
+            };
+            cmbStartupDelay.Items.Add(_customDelayItem);
+            cmbStartupDelay.SelectedItem = _customDelayItem;
+        }
+
+        private void SelectUpdateFrequency(UpdateCheckFrequency frequency)
+        {
+            bool previous = _isSyncingUi;
+            _isSyncingUi = true;
+            try
+            {
+                int targetValue = (int) frequency;
+                foreach (object obj in cmbUpdateFrequency.Items)
+                {
+                    var item = obj as ComboBoxItem;
+                    int itemValue;
+                    if (item != null && TryParseTagInt(item.Tag, out itemValue) && itemValue == targetValue)
+                    {
+                        cmbUpdateFrequency.SelectedItem = item;
+                        return;
+                    }
+                }
+
+                cmbUpdateFrequency.SelectedIndex = 0;
+            }
+            finally
+            {
+                _isSyncingUi = previous;
+            }
+        }
+
+        private int GetSelectedDelaySeconds()
+        {
+            var item = cmbStartupDelay.SelectedItem as ComboBoxItem;
+            int seconds;
+            if (item != null && TryParseTagInt(item.Tag, out seconds) && seconds >= 0)
+                return seconds;
+
+            return _currentDelaySeconds < 0 ? 0 : _currentDelaySeconds;
+        }
+
+        private UpdateCheckFrequency GetSelectedUpdateFrequency()
+        {
+            var item = cmbUpdateFrequency.SelectedItem as ComboBoxItem;
+            int rawValue;
+            if (item != null && TryParseTagInt(item.Tag, out rawValue))
+            {
+                if (rawValue == (int) UpdateCheckFrequency.Off ||
+                    rawValue == (int) UpdateCheckFrequency.Daily ||
+                    rawValue == (int) UpdateCheckFrequency.Weekly)
+                {
+                    return (UpdateCheckFrequency) rawValue;
+                }
+            }
+
+            return UpdateCheckFrequency.Off;
+        }
+
+        private static bool TryParseTagInt(object tag, out int value)
+        {
+            value = 0;
+            if (tag == null)
+                return false;
+
+            return int.TryParse(
+                tag.ToString(),
+                NumberStyles.Integer,
+                CultureInfo.InvariantCulture,
+                out value);
+        }
+
         private void chkStartWithWindows_Click(object sender, RoutedEventArgs e)
         {
+            if (_isSyncingUi)
+                return;
+
             bool enable = chkStartWithWindows.IsChecked.GetValueOrDefault(false);
             bool startMinimized = chkStartMinimized.IsChecked.GetValueOrDefault(false);
+            int delaySeconds = GetSelectedDelaySeconds();
 
             try
             {
                 if (enable)
-                    StartupTaskManager.Enable(startMinimized);
+                    StartupTaskManager.Enable(startMinimized, delaySeconds);
                 else
                     StartupTaskManager.Disable();
 
@@ -134,13 +252,14 @@ namespace LenovoController
 
         private void chkStartMinimized_Click(object sender, RoutedEventArgs e)
         {
-            if (!chkStartWithWindows.IsChecked.GetValueOrDefault(false))
+            if (_isSyncingUi || !chkStartWithWindows.IsChecked.GetValueOrDefault(false))
                 return;
 
             bool startMinimized = chkStartMinimized.IsChecked.GetValueOrDefault(false);
+            int delaySeconds = GetSelectedDelaySeconds();
             try
             {
-                StartupTaskManager.Enable(startMinimized);
+                StartupTaskManager.Enable(startMinimized, delaySeconds);
                 LoadStartupStatus(null);
             }
             catch (Exception exception)
@@ -150,12 +269,36 @@ namespace LenovoController
             }
         }
 
+        private void cmbStartupDelay_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_isSyncingUi ||
+                !chkStartWithWindows.IsChecked.GetValueOrDefault(false) ||
+                !cmbStartupDelay.IsEnabled)
+            {
+                return;
+            }
+
+            bool startMinimized = chkStartMinimized.IsChecked.GetValueOrDefault(false);
+            int delaySeconds = GetSelectedDelaySeconds();
+            try
+            {
+                StartupTaskManager.Enable(startMinimized, delaySeconds);
+                LoadStartupStatus(null);
+            }
+            catch (Exception exception)
+            {
+                Trace.TraceError("Could not update startup task delay: {0}", exception);
+                LoadStartupStatus(exception.Message);
+            }
+        }
+
         private void btnUpdateTaskPath_Click(object sender, RoutedEventArgs e)
         {
             bool startMinimized = chkStartMinimized.IsChecked.GetValueOrDefault(false);
+            int delaySeconds = GetSelectedDelaySeconds();
             try
             {
-                StartupTaskManager.Enable(startMinimized);
+                StartupTaskManager.Enable(startMinimized, delaySeconds);
                 LoadStartupStatus(null);
             }
             catch (Exception exception)
@@ -165,19 +308,22 @@ namespace LenovoController
             }
         }
 
-        private void chkCheckUpdatesOnStartup_Click(object sender, RoutedEventArgs e)
+        private void cmbUpdateFrequency_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            bool enabled = chkCheckUpdatesOnStartup.IsChecked.GetValueOrDefault(false);
+            if (_isSyncingUi)
+                return;
+
+            UpdateCheckFrequency frequency = GetSelectedUpdateFrequency();
             try
             {
-                UpdateChecker.WriteCheckUpdatesOnStartup(enabled);
+                UpdateChecker.WriteUpdateCheckFrequency(frequency);
                 txtUpdateStatus.Text = string.Empty;
                 txtUpdateStatus.ToolTip = null;
             }
             catch (Exception exception)
             {
                 Trace.TraceError("Could not save update check preference: {0}", exception);
-                chkCheckUpdatesOnStartup.IsChecked = UpdateChecker.ReadCheckUpdatesOnStartup();
+                SelectUpdateFrequency(UpdateChecker.ReadUpdateCheckFrequency());
                 txtUpdateStatus.Text = "Could not save setting";
                 txtUpdateStatus.ToolTip = exception.Message;
             }

@@ -6,6 +6,9 @@ All notable changes to LenovoController-Next are documented in this file.
 
 - Hardened cold-launch dark-mode flicker across `MainWindow`, `SettingsWindow`, and `UpdateDialog` by handling `WM_ERASEBKGND` with cached theme-matched GDI brushes (High Contrast bypassed) and deferring uncloaking to the first `CompositionTarget.Rendering` tick plus local `DwmFlush()` with a `250 ms` fallback timer.
 - Added matching non-editable `ComboBox` and `ComboBoxItem` styles to `DarkTheme.xaml` and `LightTheme.xaml` with flat themed popups (no Aero drop-shadow bleed and no global `SystemColors` overrides).
+- Added native Task Scheduler startup delay (`None`, `10s`, `15s`, `30s`, `60s`, plus preservation of custom externally edited delays and path-mismatch protection) via `<Delay>` after `<UserId>` inside `<LogonTrigger>`.
+- Replaced the weekly update checkbox with an **Update frequency** dropdown (`Off (Manual only)`, `Daily`, `Weekly`) backed by `UpdateCheckFrequency` (`REG_DWORD`) with non-destructive legacy `CheckUpdatesOnStartup` migration and rollback mirroring.
+- Added a zero-NuGet `net48` regression test runner (`tests/LenovoController.Tests.csproj`) covering Task Scheduler XML generation/parsing and `UpdateChecker` scheduling/URL validation as a CI gate before release packaging.
 
 ## [1.1.7]
 

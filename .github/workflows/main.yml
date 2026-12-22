@@ -106,6 +106,18 @@ jobs:
       - name: Add msbuild to PATH
         uses: microsoft/setup-msbuild@v3
 
+      - name: Build and run regression tests
+        shell: pwsh
+        run: |
+          msbuild tests/LenovoController.Tests.csproj /restore /p:Configuration=Release /m /verbosity:minimal
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+          & ".\tests\bin\Release\LenovoController.Tests.exe"
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+
       - name: Build release archive
         shell: pwsh
         run: pwsh -File build.ps1 -Version "${{ steps.version.outputs.tag }}"

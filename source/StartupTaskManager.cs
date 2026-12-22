@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Security.Principal;
@@ -14,6 +15,8 @@ namespace LenovoController
     {
         internal bool IsEnabled { get; set; }
         internal bool StartMinimized { get; set; }
+        internal int DelaySeconds { get; set; }
+        internal string RawDelay { get; set; }
         internal string RegisteredExePath { get; set; }
         internal bool MatchesCurrentExecutable { get; set; }
         internal string ErrorMessage { get; set; }
@@ -62,11 +65,15 @@ namespace LenovoController
             {
                 string command;
                 string arguments;
-                ParseTaskXml(result.StdOut, out command, out arguments);
+                int delaySeconds;
+                string rawDelay;
+                ParseTaskXml(result.StdOut, out command, out arguments, out delaySeconds, out rawDelay);
 
                 status.IsEnabled = true;
                 status.RegisteredExePath = NormalizeExecutablePath(command);
                 status.StartMinimized = ContainsMinimizedArgument(arguments);
+                status.DelaySeconds = delaySeconds;
+                status.RawDelay = rawDelay;
                 status.MatchesCurrentExecutable = PathsEqual(status.RegisteredExePath, currentExePath);
             }
             catch (Exception exception)
@@ -79,8 +86,11 @@ namespace LenovoController
             return status;
         }
 
-        internal static void Enable(bool startMinimized)
+        internal static void Enable(bool startMinimized, int delaySeconds)
         {
+            if (delaySeconds < 0)
+                delaySeconds = 0;
+
             string exePath = GetCurrentExecutablePath();
             string exeDirectory = Path.GetDirectoryName(exePath);
             if (string.IsNullOrEmpty(exeDirectory))
@@ -100,7 +110,7 @@ namespace LenovoController
 
             try
             {
-                WriteTaskXml(tempXmlPath, userSid, exePath, exeDirectory, startMinimized);
+                WriteTaskXml(tempXmlPath, userSid, exePath, exeDirectory, startMinimized, delaySeconds);
                 ProcessResult result = RunSchtasks(
                     "/Create /TN \"" + TaskName + "\" /XML \"" + tempXmlPath + "\" /F");
                 if (result.ExitCode != 0)
@@ -145,12 +155,35 @@ namespace LenovoController
             return Path.GetFullPath(location);
         }
 
+        internal static string BuildTaskXml(
+            string userSid,
+            string exePath,
+            string exeDirectory,
+            bool startMinimized,
+            int delaySeconds)
+        {
+            var settings = new XmlWriterSettings
+            {
+                Encoding = Encoding.Unicode,
+                Indent = true
+            };
+
+            using (var stringWriter = new StringWriter(CultureInfo.InvariantCulture))
+            using (XmlWriter writer = XmlWriter.Create(stringWriter, settings))
+            {
+                WriteTaskXmlContent(writer, userSid, exePath, exeDirectory, startMinimized, delaySeconds);
+                writer.Flush();
+                return stringWriter.ToString();
+            }
+        }
+
         private static void WriteTaskXml(
             string path,
             string userSid,
             string exePath,
             string exeDirectory,
-            bool startMinimized)
+            bool startMinimized,
+            int delaySeconds)
         {
             var settings = new XmlWriterSettings
             {
@@ -160,70 +193,98 @@ namespace LenovoController
 
             using (XmlWriter writer = XmlWriter.Create(path, settings))
             {
-                writer.WriteStartDocument();
-                writer.WriteStartElement("Task", TaskNamespaceUri);
-                writer.WriteAttributeString("version", "1.2");
-
-                writer.WriteStartElement("RegistrationInfo", TaskNamespaceUri);
-                writer.WriteElementString("Description", TaskNamespaceUri, "Launches LenovoController-Next at user logon.");
-                writer.WriteEndElement();
-
-                writer.WriteStartElement("Triggers", TaskNamespaceUri);
-                writer.WriteStartElement("LogonTrigger", TaskNamespaceUri);
-                writer.WriteElementString("Enabled", TaskNamespaceUri, "true");
-                writer.WriteElementString("UserId", TaskNamespaceUri, userSid);
-                writer.WriteEndElement();
-                writer.WriteEndElement();
-
-                writer.WriteStartElement("Principals", TaskNamespaceUri);
-                writer.WriteStartElement("Principal", TaskNamespaceUri);
-                writer.WriteAttributeString("id", "Author");
-                writer.WriteElementString("UserId", TaskNamespaceUri, userSid);
-                writer.WriteElementString("LogonType", TaskNamespaceUri, "InteractiveToken");
-                writer.WriteElementString("RunLevel", TaskNamespaceUri, "HighestAvailable");
-                writer.WriteEndElement();
-                writer.WriteEndElement();
-
-                writer.WriteStartElement("Settings", TaskNamespaceUri);
-                writer.WriteElementString("MultipleInstancesPolicy", TaskNamespaceUri, "IgnoreNew");
-                writer.WriteElementString("DisallowStartIfOnBatteries", TaskNamespaceUri, "false");
-                writer.WriteElementString("StopIfGoingOnBatteries", TaskNamespaceUri, "false");
-                writer.WriteElementString("AllowHardTerminate", TaskNamespaceUri, "true");
-                writer.WriteElementString("StartWhenAvailable", TaskNamespaceUri, "false");
-                writer.WriteElementString("RunOnlyIfNetworkAvailable", TaskNamespaceUri, "false");
-                writer.WriteStartElement("IdleSettings", TaskNamespaceUri);
-                writer.WriteElementString("StopOnIdleEnd", TaskNamespaceUri, "false");
-                writer.WriteElementString("RestartOnIdle", TaskNamespaceUri, "false");
-                writer.WriteEndElement();
-                writer.WriteElementString("AllowStartOnDemand", TaskNamespaceUri, "true");
-                writer.WriteElementString("Enabled", TaskNamespaceUri, "true");
-                writer.WriteElementString("Hidden", TaskNamespaceUri, "false");
-                writer.WriteElementString("RunOnlyIfIdle", TaskNamespaceUri, "false");
-                writer.WriteElementString("WakeToRun", TaskNamespaceUri, "false");
-                writer.WriteElementString("ExecutionTimeLimit", TaskNamespaceUri, "PT0S");
-                writer.WriteElementString("Priority", TaskNamespaceUri, "7");
-                writer.WriteEndElement();
-
-                writer.WriteStartElement("Actions", TaskNamespaceUri);
-                writer.WriteAttributeString("Context", "Author");
-                writer.WriteStartElement("Exec", TaskNamespaceUri);
-                string command = ContainsWhitespace(exePath) ? "\"" + exePath + "\"" : exePath;
-                writer.WriteElementString("Command", TaskNamespaceUri, command);
-                if (startMinimized)
-                    writer.WriteElementString("Arguments", TaskNamespaceUri, MinimizedArgument);
-                writer.WriteElementString("WorkingDirectory", TaskNamespaceUri, exeDirectory);
-                writer.WriteEndElement();
-                writer.WriteEndElement();
-
-                writer.WriteEndElement();
-                writer.WriteEndDocument();
+                WriteTaskXmlContent(writer, userSid, exePath, exeDirectory, startMinimized, delaySeconds);
             }
         }
 
-        private static void ParseTaskXml(string xml, out string command, out string arguments)
+        private static void WriteTaskXmlContent(
+            XmlWriter writer,
+            string userSid,
+            string exePath,
+            string exeDirectory,
+            bool startMinimized,
+            int delaySeconds)
+        {
+            int clampedDelaySeconds = delaySeconds < 0 ? 0 : delaySeconds;
+
+            writer.WriteStartDocument();
+            writer.WriteStartElement("Task", TaskNamespaceUri);
+            writer.WriteAttributeString("version", "1.2");
+
+            writer.WriteStartElement("RegistrationInfo", TaskNamespaceUri);
+            writer.WriteElementString("Description", TaskNamespaceUri, "Launches LenovoController-Next at user logon.");
+            writer.WriteEndElement();
+
+            writer.WriteStartElement("Triggers", TaskNamespaceUri);
+            writer.WriteStartElement("LogonTrigger", TaskNamespaceUri);
+            writer.WriteElementString("Enabled", TaskNamespaceUri, "true");
+            writer.WriteElementString("UserId", TaskNamespaceUri, userSid);
+            if (clampedDelaySeconds > 0)
+            {
+                writer.WriteElementString(
+                    "Delay",
+                    TaskNamespaceUri,
+                    "PT" + clampedDelaySeconds.ToString(CultureInfo.InvariantCulture) + "S");
+            }
+
+            writer.WriteEndElement();
+            writer.WriteEndElement();
+
+            writer.WriteStartElement("Principals", TaskNamespaceUri);
+            writer.WriteStartElement("Principal", TaskNamespaceUri);
+            writer.WriteAttributeString("id", "Author");
+            writer.WriteElementString("UserId", TaskNamespaceUri, userSid);
+            writer.WriteElementString("LogonType", TaskNamespaceUri, "InteractiveToken");
+            writer.WriteElementString("RunLevel", TaskNamespaceUri, "HighestAvailable");
+            writer.WriteEndElement();
+            writer.WriteEndElement();
+
+            writer.WriteStartElement("Settings", TaskNamespaceUri);
+            writer.WriteElementString("MultipleInstancesPolicy", TaskNamespaceUri, "IgnoreNew");
+            writer.WriteElementString("DisallowStartIfOnBatteries", TaskNamespaceUri, "false");
+            writer.WriteElementString("StopIfGoingOnBatteries", TaskNamespaceUri, "false");
+            writer.WriteElementString("AllowHardTerminate", TaskNamespaceUri, "true");
+            writer.WriteElementString("StartWhenAvailable", TaskNamespaceUri, "false");
+            writer.WriteElementString("RunOnlyIfNetworkAvailable", TaskNamespaceUri, "false");
+            writer.WriteStartElement("IdleSettings", TaskNamespaceUri);
+            writer.WriteElementString("StopOnIdleEnd", TaskNamespaceUri, "false");
+            writer.WriteElementString("RestartOnIdle", TaskNamespaceUri, "false");
+            writer.WriteEndElement();
+            writer.WriteElementString("AllowStartOnDemand", TaskNamespaceUri, "true");
+            writer.WriteElementString("Enabled", TaskNamespaceUri, "true");
+            writer.WriteElementString("Hidden", TaskNamespaceUri, "false");
+            writer.WriteElementString("RunOnlyIfIdle", TaskNamespaceUri, "false");
+            writer.WriteElementString("WakeToRun", TaskNamespaceUri, "false");
+            writer.WriteElementString("ExecutionTimeLimit", TaskNamespaceUri, "PT0S");
+            writer.WriteElementString("Priority", TaskNamespaceUri, "7");
+            writer.WriteEndElement();
+
+            writer.WriteStartElement("Actions", TaskNamespaceUri);
+            writer.WriteAttributeString("Context", "Author");
+            writer.WriteStartElement("Exec", TaskNamespaceUri);
+            string command = ContainsWhitespace(exePath) ? "\"" + exePath + "\"" : exePath;
+            writer.WriteElementString("Command", TaskNamespaceUri, command);
+            if (startMinimized)
+                writer.WriteElementString("Arguments", TaskNamespaceUri, MinimizedArgument);
+            writer.WriteElementString("WorkingDirectory", TaskNamespaceUri, exeDirectory);
+            writer.WriteEndElement();
+            writer.WriteEndElement();
+
+            writer.WriteEndElement();
+            writer.WriteEndDocument();
+        }
+
+        internal static void ParseTaskXml(
+            string xml,
+            out string command,
+            out string arguments,
+            out int delaySeconds,
+            out string rawDelay)
         {
             command = null;
             arguments = null;
+            delaySeconds = 0;
+            rawDelay = null;
 
             var readerSettings = new XmlReaderSettings
             {
@@ -238,42 +299,81 @@ namespace LenovoController
                 document = XDocument.Load(xmlReader);
             }
 
-            XNamespace ns = TaskNamespaceUri;
-            XElement execElement = null;
-            if (document.Root != null)
-            {
-                foreach (XElement element in document.Root.Descendants(ns + "Exec"))
-                {
-                    execElement = element;
-                    break;
-                }
+            if (document.Root == null)
+                return;
 
-                if (execElement == null)
+            XElement execElement = FindElement(document.Root, "Exec");
+            if (execElement != null)
+            {
+                foreach (XElement child in execElement.Elements())
                 {
-                    foreach (XElement element in document.Root.Descendants())
+                    if (string.Equals(child.Name.LocalName, "Command", StringComparison.OrdinalIgnoreCase))
+                        command = child.Value;
+                    else if (string.Equals(child.Name.LocalName, "Arguments", StringComparison.OrdinalIgnoreCase))
+                        arguments = child.Value;
+                }
+            }
+
+            XElement logonTriggerElement = FindElement(document.Root, "LogonTrigger");
+            if (logonTriggerElement != null)
+            {
+                foreach (XElement child in logonTriggerElement.Elements())
+                {
+                    if (string.Equals(child.Name.LocalName, "Delay", StringComparison.OrdinalIgnoreCase))
                     {
-                        if (string.Equals(element.Name.LocalName, "Exec", StringComparison.OrdinalIgnoreCase))
-                        {
-                            execElement = element;
-                            break;
-                        }
+                        rawDelay = string.IsNullOrWhiteSpace(child.Value) ? null : child.Value.Trim();
+                        delaySeconds = ParseDelaySeconds(rawDelay);
+                        break;
                     }
                 }
             }
+        }
 
-            if (execElement == null)
-                return;
+        internal static int ParseDelaySeconds(string rawDelay)
+        {
+            if (string.IsNullOrWhiteSpace(rawDelay))
+                return 0;
 
-            foreach (XElement child in execElement.Elements())
+            try
             {
-                if (string.Equals(child.Name.LocalName, "Command", StringComparison.OrdinalIgnoreCase))
-                    command = child.Value;
-                else if (string.Equals(child.Name.LocalName, "Arguments", StringComparison.OrdinalIgnoreCase))
-                    arguments = child.Value;
+                TimeSpan parsed = XmlConvert.ToTimeSpan(rawDelay.Trim());
+                if (parsed <= TimeSpan.Zero)
+                    return 0;
+
+                double totalSeconds = Math.Round(parsed.TotalSeconds);
+                if (totalSeconds >= int.MaxValue)
+                    return int.MaxValue;
+
+                return (int) totalSeconds;
+            }
+            catch (FormatException exception)
+            {
+                Trace.TraceWarning("Could not parse task delay '{0}': {1}", rawDelay, exception.Message);
+                return 0;
+            }
+            catch (OverflowException exception)
+            {
+                Trace.TraceWarning("Task delay '{0}' overflowed TimeSpan: {1}", rawDelay, exception.Message);
+                return 0;
             }
         }
 
-        private static string NormalizeExecutablePath(string rawPath)
+        private static XElement FindElement(XElement root, string localName)
+        {
+            XNamespace ns = TaskNamespaceUri;
+            foreach (XElement element in root.Descendants(ns + localName))
+                return element;
+
+            foreach (XElement element in root.Descendants())
+            {
+                if (string.Equals(element.Name.LocalName, localName, StringComparison.OrdinalIgnoreCase))
+                    return element;
+            }
+
+            return null;
+        }
+
+        internal static string NormalizeExecutablePath(string rawPath)
         {
             if (string.IsNullOrWhiteSpace(rawPath))
                 return null;
@@ -314,7 +414,7 @@ namespace LenovoController
             return string.Equals(pathA, pathB, StringComparison.OrdinalIgnoreCase);
         }
 
-        private static bool ContainsMinimizedArgument(string arguments)
+        internal static bool ContainsMinimizedArgument(string arguments)
         {
             if (string.IsNullOrWhiteSpace(arguments))
                 return false;

@@ -12,6 +12,13 @@ using Microsoft.Win32;
 
 namespace LenovoController
 {
+    internal enum UpdateCheckFrequency
+    {
+        Off = 0,
+        Daily = 1,
+        Weekly = 2
+    }
+
     internal enum UpdateCheckStatus
     {
         UpToDate,
@@ -77,11 +84,13 @@ namespace LenovoController
         private const string AllowedReleaseUrlPrefix =
             "https://github.com/Delroy09/LenovoController-Next/releases/tag/v";
         private const string RegistryPath = @"Software\LenovoController-Next";
+        private const string UpdateFrequencyValueName = "UpdateCheckFrequency";
         private const string CheckUpdatesValueName = "CheckUpdatesOnStartup";
         private const string SkippedVersionValueName = "SkippedUpdateVersion";
         private const string LastUpdateCheckValueName = "LastUpdateCheckUtc";
 
         private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(5);
+        private static readonly TimeSpan DailyCheckInterval = TimeSpan.FromDays(1);
         private static readonly TimeSpan WeeklyCheckInterval = TimeSpan.FromDays(7);
         private static readonly TimeSpan MaxFutureClockSkew = TimeSpan.FromDays(1);
         private static readonly Regex TagVersionRegex = new Regex(
@@ -158,23 +167,54 @@ namespace LenovoController
             }
         }
 
-        internal static bool ReadCheckUpdatesOnStartup()
+        internal static UpdateCheckFrequency ResolveFrequency(
+            object frequencyValue,
+            object legacyCheckOnStartupValue)
+        {
+            if (frequencyValue != null)
+            {
+                if (frequencyValue is int)
+                {
+                    int raw = (int) frequencyValue;
+                    if (raw == (int) UpdateCheckFrequency.Off ||
+                        raw == (int) UpdateCheckFrequency.Daily ||
+                        raw == (int) UpdateCheckFrequency.Weekly)
+                    {
+                        return (UpdateCheckFrequency) raw;
+                    }
+                }
+
+                Trace.TraceWarning("UpdateCheckFrequency registry preference has an unexpected value.");
+                return UpdateCheckFrequency.Off;
+            }
+
+            if (legacyCheckOnStartupValue != null)
+            {
+                if (legacyCheckOnStartupValue is int)
+                {
+                    return (int) legacyCheckOnStartupValue != 0
+                        ? UpdateCheckFrequency.Weekly
+                        : UpdateCheckFrequency.Off;
+                }
+
+                Trace.TraceWarning("CheckUpdatesOnStartup registry preference has an unexpected value type.");
+            }
+
+            return UpdateCheckFrequency.Off;
+        }
+
+        internal static UpdateCheckFrequency ReadUpdateCheckFrequency()
         {
             try
             {
                 using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RegistryPath))
                 {
                     if (key == null)
-                        return false;
+                        return UpdateCheckFrequency.Off;
 
-                    object value = key.GetValue(CheckUpdatesValueName);
-                    if (value == null)
-                        return false;
-                    if (value is int)
-                        return (int) value != 0;
-
-                    Trace.TraceWarning("CheckUpdatesOnStartup registry preference has an unexpected value type.");
-                    return false;
+                    return ResolveFrequency(
+                        key.GetValue(UpdateFrequencyValueName),
+                        key.GetValue(CheckUpdatesValueName));
                 }
             }
             catch (Exception exception) when (
@@ -183,8 +223,30 @@ namespace LenovoController
                 exception is IOException ||
                 exception is ArgumentException)
             {
-                Trace.TraceWarning("Could not read CheckUpdatesOnStartup preference: {0}", exception);
-                return false;
+                Trace.TraceWarning("Could not read UpdateCheckFrequency preference: {0}", exception);
+                return UpdateCheckFrequency.Off;
+            }
+        }
+
+        internal static void WriteUpdateCheckFrequency(UpdateCheckFrequency frequency)
+        {
+            if (frequency != UpdateCheckFrequency.Off &&
+                frequency != UpdateCheckFrequency.Daily &&
+                frequency != UpdateCheckFrequency.Weekly)
+            {
+                throw new ArgumentOutOfRangeException("frequency");
+            }
+
+            using (RegistryKey key = Registry.CurrentUser.CreateSubKey(RegistryPath))
+            {
+                if (key == null)
+                    throw new IOException("Could not create the settings registry key.");
+
+                key.SetValue(UpdateFrequencyValueName, (int) frequency, RegistryValueKind.DWord);
+                key.SetValue(
+                    CheckUpdatesValueName,
+                    frequency == UpdateCheckFrequency.Off ? 0 : 1,
+                    RegistryValueKind.DWord);
             }
         }
 
@@ -267,31 +329,38 @@ namespace LenovoController
             }
         }
 
-        internal static bool IsWeeklyCheckDue(DateTime utcNow)
+        internal static bool IsCheckDue(
+            UpdateCheckFrequency frequency,
+            DateTime? lastCheckUtc,
+            DateTime utcNow)
         {
-            DateTime normalizedNow = utcNow.Kind == DateTimeKind.Utc
-                ? utcNow
-                : utcNow.ToUniversalTime();
+            TimeSpan interval;
+            if (frequency == UpdateCheckFrequency.Daily)
+                interval = DailyCheckInterval;
+            else if (frequency == UpdateCheckFrequency.Weekly)
+                interval = WeeklyCheckInterval;
+            else
+                return false;
 
-            DateTime? lastCheckUtc = ReadLastUpdateCheckUtc();
             if (!lastCheckUtc.HasValue)
                 return true;
 
-            if (lastCheckUtc.Value > normalizedNow.Add(MaxFutureClockSkew))
+            DateTime normalizedNow = utcNow.Kind == DateTimeKind.Utc
+                ? utcNow
+                : utcNow.ToUniversalTime();
+            DateTime normalizedLast = lastCheckUtc.Value.Kind == DateTimeKind.Utc
+                ? lastCheckUtc.Value
+                : lastCheckUtc.Value.ToUniversalTime();
+
+            if (normalizedLast > normalizedNow.Add(MaxFutureClockSkew))
                 return true;
 
-            return normalizedNow - lastCheckUtc.Value >= WeeklyCheckInterval;
+            return normalizedNow - normalizedLast >= interval;
         }
 
-        internal static void WriteCheckUpdatesOnStartup(bool enabled)
+        internal static bool IsCheckDue(UpdateCheckFrequency frequency, DateTime utcNow)
         {
-            using (RegistryKey key = Registry.CurrentUser.CreateSubKey(RegistryPath))
-            {
-                if (key == null)
-                    throw new IOException("Could not create the settings registry key.");
-
-                key.SetValue(CheckUpdatesValueName, enabled ? 1 : 0, RegistryValueKind.DWord);
-            }
+            return IsCheckDue(frequency, ReadLastUpdateCheckUtc(), utcNow);
         }
 
         internal static string ReadSkippedVersion()
@@ -359,7 +428,7 @@ namespace LenovoController
             }
         }
 
-        private static bool TryParseValidReleaseUrl(
+        internal static bool TryParseValidReleaseUrl(
             string url,
             out Version version,
             out string canonicalUrl)

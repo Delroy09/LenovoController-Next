@@ -225,8 +225,8 @@ namespace LenovoController
                 return;
 
             _hasStartedStartupUpdateCheck = true;
-            if (!UpdateChecker.ReadCheckUpdatesOnStartup() ||
-                !UpdateChecker.IsWeeklyCheckDue(DateTime.UtcNow))
+            UpdateCheckFrequency frequency = UpdateChecker.ReadUpdateCheckFrequency();
+            if (!UpdateChecker.IsCheckDue(frequency, DateTime.UtcNow))
                 return;
 
             CheckForUpdatesOnStartupAsync();
