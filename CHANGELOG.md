@@ -4,10 +4,40 @@ All notable changes to LenovoController-Next are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Expanded regression test coverage for battery automation boundaries, invalid percentages, release URL whitespace/newline rejection, and startup path normalization edge cases.
+
+### Changed
+
+- Consolidated the `Auto-switch on AC` tooltip to a single XAML definition and noted that **Force Conservation above 76% on AC** takes precedence over manual selection above 76% on AC.
+- Trimmed the `Force Conservation above 76% on AC` tooltip and subtext in Settings to avoid repeating the same wording verbatim while keeping the `77-100%` range and lock behavior clear.
+- Routed `ForceConservationAbove76` registry parsing through the shared policy helper so regression tests cover the live parsing path.
+
+### Fixed
+
+- Preserved queued AC transition edges and cold-boot/resume battery probe permissions when settings or power notifications arrive during an in-flight battery automation cycle.
+- Allowed cold-boot and resume battery probes to recover `EnergyDrv` availability while on AC even when **Force Conservation above 76% on AC** is disabled, and cleared the stale unavailable status message on recovery.
+- Suppressed stale cached Battery Override enforcement while Settings is open after toggling **Force Conservation above 76% on AC**, keeping hardware mode writes and control lock updates deferred until Settings closes.
+- Switched power-event debounce deadlines to monotonic `Stopwatch` ticks so backward system-clock adjustments on resume cannot stall power notifications.
+- Guarded the startup task path-mismatch warning in Settings so Task Scheduler XML parse failures no longer display the moved-folder banner.
+
+### Removed
+
+- Removed unused `AcPowerStatusChangedEventArgs`, `StatusChanged`, and `TryGetCurrentStatus` members from `AcPowerStatusMonitor`.
+- Removed the unused `StartupTaskStatus.RawDelay` property and duplicate `xmlns:local` declarations in `App.xaml` and `MainWindow.xaml`.
+
+## [1.1.9]
+
+### Added
+
 - Extended `AcPowerStatusMonitor` with zero-polling `GUID_BATTERY_PERCENTAGE_REMAINING` and `PBT_APMRESUMESUSPEND` monitoring, independent initial-notification guards, `PowerSnapshot`, and a coalesced `PowerSnapshotChanged` event.
-- Made `EnergyDrv` feature initialization lazy and cold-boot safe in `MainWindow` so a delayed driver at logon never crashes startup into `Environment.Exit(-1)`.
-- Added opt-in **Force Conservation above 76% on AC** (`ForceConservationAbove76`, `REG_DWORD`, independent of **Auto-switch on AC**) in Settings, locking `Normal` and `Rapid Charge` only while active in `Conservation` with a write-failure latch, read-only `Refresh()`, and unified `_isAutomationBusy` coordination.
+- Added opt-in **Force Conservation above 76% on AC** (`ForceConservationAbove76`, `REG_DWORD`, independent of **Auto-switch on AC**) in Settings, locking `Normal` and `Rapid Charge` only while active in `Conservation` with a write-failure latch, read-only `Refresh()`, and serialized automation coordination.
 - Added 11 deterministic battery automation state-matrix regression tests (`tests/BatteryAutomationPolicyTests.cs`) to the zero-NuGet CI test runner.
+
+### Changed
+
+- Made `EnergyDrv` feature initialization lazy and cold-boot safe in `MainWindow` so a delayed driver at logon never crashes startup.
 
 ## [1.1.8]
 
