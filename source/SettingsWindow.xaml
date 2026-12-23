@@ -84,13 +84,13 @@
                           Content="Force Conservation above 76% on AC"
                           HorizontalAlignment="Left"
                           VerticalContentAlignment="Center"
-                          ToolTip="Automatically switches to Conservation Mode when plugged in above 76% (77-100%), independently of Auto-switch on AC. Disables Normal and Rapid Charge while active."
+                          ToolTip="Automatically switches to Conservation Mode when plugged in at 77-100%, independently of Auto-switch on AC."
                           Click="chkForceConservationAbove76_Click" />
                 <TextBlock Margin="22,4,0,0"
                            FontSize="12"
                            TextWrapping="Wrap"
                            Foreground="{DynamicResource DisabledTextBrush}"
-                           Text="Works independently of Auto-switch on AC; locks Normal and Rapid Charge while active." />
+                           Text="Locks Normal and Rapid Charge while active." />
                 <TextBlock x:Name="txtBatteryError"
                            Margin="4,6,0,0"
                            FontSize="12"

@@ -66,10 +66,6 @@ namespace LenovoController
         private const int PbtApmResumeSuspend = 0x0007;
         private const int PbtApmResumeAutomatic = 0x0012;
 
-        private const string AutoSwitchToolTip =
-            "Switches Conservation to Normal when unplugged and restores Conservation when plugged back in. " +
-            "Requires LenovoController-Next to remain open; minimized is fine. Closing the app clears auto-restore " +
-            "and leaves Normal active when charging resumes. Manual changes always take priority.";
         private const string AutoStatusToolTip =
             "Switched from Conservation to Normal on unplug. Keep LenovoController-Next open (or minimized) " +
             "to auto-restore Conservation on AC; closing the app leaves Normal active.";
@@ -250,7 +246,6 @@ namespace LenovoController
             _autoSwitchEnabled = ReadAutoSwitchPreference();
             _batteryOverrideEnabled = BatteryAutomationPolicy.ReadForceConservationAbove76();
             chkAutoBatterySwitch.IsChecked = _autoSwitchEnabled;
-            chkAutoBatterySwitch.ToolTip = AutoSwitchToolTip;
             Loaded += MainWindow_Loaded;
             Refresh();
         }

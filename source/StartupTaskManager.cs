@@ -16,7 +16,6 @@ namespace LenovoController
         internal bool IsEnabled { get; set; }
         internal bool StartMinimized { get; set; }
         internal int DelaySeconds { get; set; }
-        internal string RawDelay { get; set; }
         internal string RegisteredExePath { get; set; }
         internal bool MatchesCurrentExecutable { get; set; }
         internal string ErrorMessage { get; set; }
@@ -73,7 +72,6 @@ namespace LenovoController
                 status.RegisteredExePath = NormalizeExecutablePath(command);
                 status.StartMinimized = ContainsMinimizedArgument(arguments);
                 status.DelaySeconds = delaySeconds;
-                status.RawDelay = rawDelay;
                 status.MatchesCurrentExecutable = PathsEqual(status.RegisteredExePath, currentExePath);
             }
             catch (Exception exception)

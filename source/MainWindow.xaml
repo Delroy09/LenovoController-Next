@@ -3,7 +3,6 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        xmlns:local="clr-namespace:LenovoController"
         mc:Ignorable="d"
         Title="LenovoController-Next" SizeToContent="WidthAndHeight" ResizeMode="CanMinimize" x:Name="mainWindow"
         FontFamily="Segoe UI"
@@ -45,7 +44,7 @@
                               x:Name="chkAutoBatterySwitch"
                               Content="Auto-switch on AC"
                               Click="chkAutoBatterySwitch_Click"
-                              ToolTip="Switches Conservation to Normal when unplugged and restores Conservation when plugged back in. Requires LenovoController-Next to remain open; minimized is fine. Closing the app clears auto-restore and leaves Normal active when charging resumes. Manual changes always take priority."
+                              ToolTip="Switches Conservation to Normal when unplugged and restores Conservation when plugged back in. Requires LenovoController-Next to remain open; minimized is fine. Closing the app clears auto-restore and leaves Normal active when charging resumes. Manual changes take priority except when Battery Override is active above 76% on AC."
                               VerticalContentAlignment="Center" />
                     <TextBlock x:Name="txtBatteryAutoStatus"
                                MaxWidth="190"

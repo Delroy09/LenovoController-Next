@@ -18,16 +18,6 @@ namespace LenovoController
         internal byte BatteryLifePercent { get; private set; }
     }
 
-    internal sealed class AcPowerStatusChangedEventArgs : EventArgs
-    {
-        internal AcPowerStatusChangedEventArgs(byte currentStatus)
-        {
-            CurrentStatus = currentStatus;
-        }
-
-        internal byte CurrentStatus { get; private set; }
-    }
-
     internal sealed class PowerSnapshotChangedEventArgs : EventArgs
     {
         internal PowerSnapshotChangedEventArgs(
@@ -92,7 +82,6 @@ namespace LenovoController
             _debounceTimer.Tick += DebounceTimer_Tick;
         }
 
-        internal event EventHandler<AcPowerStatusChangedEventArgs> StatusChanged;
         internal event EventHandler<PowerSnapshotChangedEventArgs> PowerSnapshotChanged;
 
         internal void Start(IntPtr windowHandle)
@@ -148,19 +137,6 @@ namespace LenovoController
             _debounceDeadlineTicks = 0;
             _pendingResume = false;
             RefreshBaseline();
-        }
-
-        internal bool TryGetCurrentStatus(out byte status)
-        {
-            PowerSnapshot snapshot;
-            if (!TryGetCurrentPowerSnapshot(out snapshot))
-            {
-                status = AcLineUnknown;
-                return false;
-            }
-
-            status = snapshot.AcLineStatus;
-            return true;
         }
 
         internal bool TryGetCurrentPowerSnapshot(out PowerSnapshot snapshot)
@@ -366,13 +342,6 @@ namespace LenovoController
                     _lastKnownBatteryPercent = snapshot.BatteryLifePercent;
                     batteryPercentChanged = true;
                 }
-            }
-
-            if (acChanged)
-            {
-                EventHandler<AcPowerStatusChangedEventArgs> acHandler = StatusChanged;
-                if (acHandler != null)
-                    acHandler(this, new AcPowerStatusChangedEventArgs(snapshot.AcLineStatus));
             }
 
             if (acChanged || batteryPercentChanged || isResume)
