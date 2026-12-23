@@ -32,7 +32,7 @@
 
 - **Never run `git push`** unless explicitly instructed in the current turn.
 - **Never run `git add .` or `git add -A`** — stage only exact intended files and never stage untracked audit/report `.md` files.
-- For audits, cross-checks, or implementation diffs, export full reports to an untracked timestamped `.md` file in the repo root (`<version>_<topic>_<YYYY-MM-DD>_<HH-MM>.md`, UTC) and keep chat responses concise.
+- For audits, cross-checks, or implementation diffs, export full reports to `AGENT_REPORT.md` in the repo root (always overwrite this single file instead of creating timestamped copies) and keep chat responses concise.
 
 ## Commit & Changelog Standards
 
