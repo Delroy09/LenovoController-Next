@@ -130,7 +130,11 @@ namespace LenovoController.Tests
                 "https://github.com/Delroy09/LenovoController-Next/releases/tag/v1.2",
                 "https://github.com/Delroy09/LenovoController-Next/releases/tag/v1.2.3&calc.exe",
                 "https://github.com/Delroy09/LenovoController-Next/releases/tag/v99999999999999.0.0",
-                "https://github.com/OtherOwner/LenovoController-Next/releases/tag/v1.2.3"
+                "https://github.com/OtherOwner/LenovoController-Next/releases/tag/v1.2.3",
+                "https://github.com/Delroy09/LenovoController-Next/releases/tag/v1.2.3\n",
+                "https://github.com/Delroy09/LenovoController-Next/releases/tag/v1.2.3\r\n",
+                " https://github.com/Delroy09/LenovoController-Next/releases/tag/v1.2.3",
+                "https://github.com/Delroy09/LenovoController-Next/releases/tag/v1.2.3 "
             };
 
             foreach (string url in invalidUrls)

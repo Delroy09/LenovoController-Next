@@ -23,6 +23,7 @@ namespace LenovoController.Tests
             tests.Add(new TestCase("TaskXml_HandlesMissingMalformedAndNegativeDelay", HandlesMissingMalformedAndNegativeDelay));
             tests.Add(new TestCase("TaskXml_ParsesQuotedCommandAndMinimizedFlags", ParsesQuotedCommandAndMinimizedFlags));
             tests.Add(new TestCase("TaskXml_ParsesWithoutNamespaceFallback", ParsesWithoutNamespaceFallback));
+            tests.Add(new TestCase("TaskXml_NormalizeExecutablePath_EdgeCases", NormalizeExecutablePathEdgeCases));
         }
 
         private static XDocument LoadStrict(string xml)
@@ -261,6 +262,29 @@ namespace LenovoController.Tests
             Assert.Equal("--minimized", arguments, "Fallback Arguments");
             Assert.Equal(60, delaySeconds, "Fallback DelaySeconds");
             Assert.Equal("PT1M", rawDelay, "Fallback RawDelay");
+        }
+
+        private static void NormalizeExecutablePathEdgeCases()
+        {
+            Assert.Equal<string>(null, StartupTaskManager.NormalizeExecutablePath(null), "Null path -> null");
+            Assert.Equal<string>(null, StartupTaskManager.NormalizeExecutablePath(""), "Empty path -> null");
+            Assert.Equal<string>(null, StartupTaskManager.NormalizeExecutablePath("   "), "Whitespace path -> null");
+            Assert.Equal(
+                @"C:\Tools\App.exe",
+                StartupTaskManager.NormalizeExecutablePath("   \"C:\\Tools\\App.exe\"   "),
+                "Trimmed and unquoted path");
+            Assert.Equal(
+                "\"C:\\Tools\\App.exe",
+                StartupTaskManager.NormalizeExecutablePath("\"C:\\Tools\\App.exe"),
+                "Unmatched leading double quote falls back safely");
+            Assert.Equal(
+                @"C:\Tools\App's.exe",
+                StartupTaskManager.NormalizeExecutablePath(@"C:\Tools\App's.exe"),
+                "Unmatched apostrophe preserved");
+            Assert.Equal(
+                @"C:\Tools\App<bad>.exe",
+                StartupTaskManager.NormalizeExecutablePath(@"C:\Tools\App<bad>.exe"),
+                "Invalid path characters fall back safely");
         }
     }
 }

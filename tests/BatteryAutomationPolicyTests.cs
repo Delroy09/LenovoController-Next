@@ -18,6 +18,11 @@ namespace LenovoController.Tests
             tests.Add(new TestCase("BatteryPolicy_WriteFailureLatch_StopsRetryAndUnlocks", WriteFailureLatch));
             tests.Add(new TestCase("BatteryPolicy_ExternalSwitchToNormalAt82_NeverLocks", ExternalSwitchToNormalAt82NeverLocks));
             tests.Add(new TestCase("BatteryPolicy_ResolveOverridePreference_SafeFallback", ResolveOverridePreference));
+            tests.Add(new TestCase("BatteryPolicy_ReplugAt60_AlreadyConservationNoOpClearsPending", ReplugAt60AlreadyConservationNoOp));
+            tests.Add(new TestCase("BatteryPolicy_UnplugAt80_NonConservationNoOp", UnplugAt80NonConservationNoOp));
+            tests.Add(new TestCase("BatteryPolicy_OfflineWithoutAcChange_NoOp", OfflineWithoutAcChangeNoOp));
+            tests.Add(new TestCase("BatteryPolicy_InvalidBatteryPercentRange_Ineligible", InvalidBatteryPercentRangeIneligible));
+            tests.Add(new TestCase("BatteryPolicy_OnAc100_OverrideEligibleAndLocks", OnAc100OverrideEligibleAndLocks));
         }
 
         private static void OnAc81SwitchesToConservation()
@@ -355,6 +360,129 @@ namespace LenovoController.Tests
             Assert.True(BatteryAutomationPolicy.ResolveOverridePreference(1), "1 -> true");
             Assert.False(BatteryAutomationPolicy.ResolveOverridePreference("1"), "string -> false");
             Assert.False(BatteryAutomationPolicy.ResolveOverridePreference(true), "bool -> false");
+        }
+
+        private static void ReplugAt60AlreadyConservationNoOp()
+        {
+            BatteryAutomationDecision decision = BatteryAutomationPolicy.Evaluate(
+                true,
+                true,
+                true,
+                false,
+                AcPowerStatusMonitor.AcLineOnline,
+                60,
+                true,
+                BatteryState.Conservation);
+
+            Assert.Equal<BatteryState?>(null, decision.TargetState, "No redundant SetState when already Conservation");
+            Assert.False(decision.AutoRestorePending, "autoRestorePending cleared when already Conservation");
+            Assert.Equal(BatteryAutomationReason.None, decision.Reason, "Reason None");
+        }
+
+        private static void UnplugAt80NonConservationNoOp()
+        {
+            BatteryState[] nonConservationStates = new[] { BatteryState.Normal, BatteryState.RapidCharge };
+            foreach (BatteryState startState in nonConservationStates)
+            {
+                BatteryAutomationDecision decision = BatteryAutomationPolicy.Evaluate(
+                    true,
+                    true,
+                    false,
+                    false,
+                    AcPowerStatusMonitor.AcLineOffline,
+                    80,
+                    true,
+                    startState);
+
+                Assert.Equal<BatteryState?>(null, decision.TargetState, "No switch on unplug from " + startState);
+                Assert.False(decision.AutoRestorePending, "autoRestorePending stays false for " + startState);
+                Assert.Equal(BatteryAutomationReason.None, decision.Reason, "Reason None for " + startState);
+            }
+        }
+
+        private static void OfflineWithoutAcChangeNoOp()
+        {
+            BatteryAutomationDecision decision = BatteryAutomationPolicy.Evaluate(
+                true,
+                true,
+                true,
+                false,
+                AcPowerStatusMonitor.AcLineOffline,
+                55,
+                false,
+                BatteryState.Conservation);
+
+            Assert.Equal<BatteryState?>(null, decision.TargetState, "No switch while offline without AC edge");
+            Assert.True(decision.AutoRestorePending, "autoRestorePending preserved without AC edge");
+            Assert.Equal(BatteryAutomationReason.None, decision.Reason, "Reason None");
+        }
+
+        private static void InvalidBatteryPercentRangeIneligible()
+        {
+            byte[] invalidPercents = new byte[] { 101, 200 };
+            foreach (byte percent in invalidPercents)
+            {
+                Assert.False(
+                    BatteryAutomationPolicy.IsOverrideEligible(
+                        true,
+                        AcPowerStatusMonitor.AcLineOnline,
+                        percent),
+                    percent + "% ineligible for override");
+
+                BatteryAutomationDecision decision = BatteryAutomationPolicy.Evaluate(
+                    true,
+                    false,
+                    false,
+                    false,
+                    AcPowerStatusMonitor.AcLineOnline,
+                    percent,
+                    false,
+                    BatteryState.Normal);
+                Assert.Equal<BatteryState?>(null, decision.TargetState, percent + "% does not switch");
+                Assert.Equal(BatteryAutomationReason.None, decision.Reason, percent + "% reason None");
+
+                Assert.False(
+                    BatteryAutomationPolicy.ShouldLockNonConservationModes(
+                        true,
+                        true,
+                        BatteryState.Conservation,
+                        AcPowerStatusMonitor.AcLineOnline,
+                        percent,
+                        false),
+                    percent + "% stays unlocked");
+            }
+        }
+
+        private static void OnAc100OverrideEligibleAndLocks()
+        {
+            Assert.True(
+                BatteryAutomationPolicy.IsOverrideEligible(
+                    true,
+                    AcPowerStatusMonitor.AcLineOnline,
+                    100),
+                "100% on AC is eligible for override");
+
+            BatteryAutomationDecision switchDecision = BatteryAutomationPolicy.Evaluate(
+                true,
+                false,
+                false,
+                false,
+                AcPowerStatusMonitor.AcLineOnline,
+                100,
+                false,
+                BatteryState.Normal);
+            Assert.Equal<BatteryState?>(BatteryState.Conservation, switchDecision.TargetState, "100% switches to Conservation");
+            Assert.Equal(BatteryAutomationReason.OverrideAbove76, switchDecision.Reason, "100% reason OverrideAbove76");
+
+            Assert.True(
+                BatteryAutomationPolicy.ShouldLockNonConservationModes(
+                    true,
+                    true,
+                    BatteryState.Conservation,
+                    AcPowerStatusMonitor.AcLineOnline,
+                    100,
+                    false),
+                "100% on AC in Conservation locks non-Conservation modes");
         }
     }
 }
