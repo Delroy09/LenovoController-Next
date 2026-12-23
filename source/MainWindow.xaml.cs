@@ -44,6 +44,9 @@ namespace LenovoController
         private bool _manualBatteryChangeDuringAutomation;
         private bool _reconcilePowerAfterBusy;
         private bool _reconcilePendingAcChanged;
+        private bool _reconcilePendingAllowProbe;
+        private bool _isSettingsDialogOpen;
+        private bool _overrideEnabledWhileSettingsOpen;
         private bool _isClosing;
         private bool _isWindowSizeResyncQueued;
         private bool _hasStartedStartupUpdateCheck;
@@ -167,6 +170,7 @@ namespace LenovoController
             _isOverrideLockActive = false;
             _reconcilePowerAfterBusy = false;
             _reconcilePendingAcChanged = false;
+            _reconcilePendingAllowProbe = false;
 
             if (_acPowerStatusMonitor != null)
             {
@@ -629,11 +633,26 @@ namespace LenovoController
 
         private void btnSettings_Click(object sender, RoutedEventArgs e)
         {
+            _isSettingsDialogOpen = true;
+            _overrideEnabledWhileSettingsOpen = _batteryOverrideEnabled;
             var settingsWindow = new SettingsWindow
             {
                 Owner = this
             };
-            settingsWindow.ShowDialog();
+            Action<bool> overrideChangedHandler = enabled =>
+            {
+                _overrideEnabledWhileSettingsOpen = enabled;
+            };
+            settingsWindow.ForceConservationAbove76Changed += overrideChangedHandler;
+            try
+            {
+                settingsWindow.ShowDialog();
+            }
+            finally
+            {
+                settingsWindow.ForceConservationAbove76Changed -= overrideChangedHandler;
+                _isSettingsDialogOpen = false;
+            }
 
             bool updatedOverrideEnabled = BatteryAutomationPolicy.ReadForceConservationAbove76();
             if (updatedOverrideEnabled != _batteryOverrideEnabled)
@@ -652,7 +671,7 @@ namespace LenovoController
                 else if (_isAutomationBusy)
                 {
                     _reconcilePowerAfterBusy = true;
-                    _reconcilePendingAcChanged = false;
+                    _reconcilePendingAllowProbe = true;
                     _reconcileGeneration = _manualOverrideGeneration;
                 }
                 else if (_powerMonitoringAvailable && _acPowerStatusMonitor != null)
@@ -831,8 +850,14 @@ namespace LenovoController
             if (e.AcChanged || e.IsResume)
                 _overrideWriteFailedLatched = false;
 
-            if (!_autoSwitchEnabled && !_batteryOverrideEnabled)
+            bool overrideSuppressed = _isSettingsDialogOpen && !_overrideEnabledWhileSettingsOpen;
+            bool effectiveOverrideEnabled = _batteryOverrideEnabled && !overrideSuppressed;
+
+            if (!_autoSwitchEnabled && !effectiveOverrideEnabled)
             {
+                if (overrideSuppressed)
+                    return;
+
                 _isOverrideLockActive = false;
                 ApplyBatteryButtonsEnabledState();
                 UpdateAutoStatus();
@@ -843,6 +868,7 @@ namespace LenovoController
             {
                 _reconcilePowerAfterBusy = true;
                 _reconcilePendingAcChanged = _reconcilePendingAcChanged || e.AcChanged;
+                _reconcilePendingAllowProbe = _reconcilePendingAllowProbe || e.AcChanged || e.IsResume;
                 _reconcileGeneration = _manualOverrideGeneration;
                 return;
             }
@@ -864,8 +890,14 @@ namespace LenovoController
             if (_isClosing || _isAutomationBusy || generation != _manualOverrideGeneration)
                 return;
 
-            if (!_autoSwitchEnabled && !_batteryOverrideEnabled)
+            bool overrideSuppressed = _isSettingsDialogOpen && !_overrideEnabledWhileSettingsOpen;
+            bool effectiveOverrideEnabled = _batteryOverrideEnabled && !overrideSuppressed;
+
+            if (!_autoSwitchEnabled && !effectiveOverrideEnabled)
             {
+                if (overrideSuppressed)
+                    return;
+
                 _isOverrideLockActive = false;
                 ApplyBatteryButtonsEnabledState();
                 UpdateAutoStatus();
@@ -875,36 +907,53 @@ namespace LenovoController
             if (!_batteryFeatureAvailable && !allowBatteryProbe)
                 return;
 
-            if (snapshot.AcLineStatus != AcPowerStatusMonitor.AcLineOffline &&
+            bool needsColdBootProbe = !_batteryFeatureAvailable && allowBatteryProbe;
+
+            if (!needsColdBootProbe &&
+                snapshot.AcLineStatus != AcPowerStatusMonitor.AcLineOffline &&
                 snapshot.AcLineStatus != AcPowerStatusMonitor.AcLineOnline)
             {
-                _isOverrideLockActive = false;
-                ApplyBatteryButtonsEnabledState();
-                UpdateAutoStatus();
+                if (!overrideSuppressed)
+                {
+                    _isOverrideLockActive = false;
+                    ApplyBatteryButtonsEnabledState();
+                    UpdateAutoStatus();
+                }
+
                 return;
             }
 
             bool overrideEligible = BatteryAutomationPolicy.IsOverrideEligible(
-                _batteryOverrideEnabled,
+                effectiveOverrideEnabled,
                 snapshot.AcLineStatus,
                 snapshot.BatteryLifePercent);
 
-            if (snapshot.AcLineStatus == AcPowerStatusMonitor.AcLineOnline &&
+            if (!needsColdBootProbe &&
+                snapshot.AcLineStatus == AcPowerStatusMonitor.AcLineOnline &&
                 (!overrideEligible || _overrideWriteFailedLatched) &&
                 (!_autoSwitchEnabled || !_autoRestorePending))
             {
-                _isOverrideLockActive = false;
-                ApplyBatteryButtonsEnabledState();
-                UpdateAutoStatus();
+                if (!overrideSuppressed)
+                {
+                    _isOverrideLockActive = false;
+                    ApplyBatteryButtonsEnabledState();
+                    UpdateAutoStatus();
+                }
+
                 return;
             }
 
-            if (snapshot.AcLineStatus == AcPowerStatusMonitor.AcLineOffline &&
+            if (!needsColdBootProbe &&
+                snapshot.AcLineStatus == AcPowerStatusMonitor.AcLineOffline &&
                 (!_autoSwitchEnabled || !acChanged))
             {
-                _isOverrideLockActive = false;
-                ApplyBatteryButtonsEnabledState();
-                UpdateAutoStatus();
+                if (!overrideSuppressed)
+                {
+                    _isOverrideLockActive = false;
+                    ApplyBatteryButtonsEnabledState();
+                    UpdateAutoStatus();
+                }
+
                 return;
             }
 
@@ -913,16 +962,20 @@ namespace LenovoController
             BatteryState? attemptedTarget = null;
             try
             {
+                bool wasBatteryFeatureUnavailable = !_batteryFeatureAvailable;
                 BatteryFeature batteryFeature = TryGetBatteryFeature();
                 BatteryState currentState = batteryFeature.GetState();
                 _batteryFeatureAvailable = true;
                 _lastKnownBatteryState = currentState;
 
+                if (wasBatteryFeatureUnavailable && _powerMonitoringAvailable)
+                    ClearStatusMessage();
+
                 if (_isClosing || generation != _manualOverrideGeneration)
                     return;
 
                 BatteryAutomationDecision decision = BatteryAutomationPolicy.Evaluate(
-                    _batteryOverrideEnabled,
+                    effectiveOverrideEnabled,
                     _autoSwitchEnabled,
                     _autoRestorePending,
                     _overrideWriteFailedLatched,
@@ -944,7 +997,19 @@ namespace LenovoController
                     }
 
                     SetBatterySelection(currentState);
-                    UpdateOverrideLockState(currentState, snapshot, true);
+                    if (overrideSuppressed)
+                    {
+                        if (wasBatteryFeatureUnavailable)
+                        {
+                            ApplyBatteryButtonsEnabledState();
+                            UpdateAutoStatus();
+                        }
+                    }
+                    else
+                    {
+                        UpdateOverrideLockState(currentState, snapshot, true);
+                    }
+
                     return;
                 }
 
@@ -989,7 +1054,10 @@ namespace LenovoController
                         _overrideWriteFailedLatched = false;
 
                     ClearStatusMessage();
-                    UpdateOverrideLockState(verifiedState, snapshot, true);
+                    if (!overrideSuppressed)
+                        UpdateOverrideLockState(verifiedState, snapshot, true);
+                    else if (wasBatteryFeatureUnavailable)
+                        ApplyBatteryButtonsEnabledState();
                 }
                 else
                 {
@@ -1005,7 +1073,8 @@ namespace LenovoController
                     }
                     else
                     {
-                        UpdateOverrideLockState(verifiedState, snapshot, true);
+                        if (!overrideSuppressed)
+                            UpdateOverrideLockState(verifiedState, snapshot, true);
                         SetStatusMessage(
                             "Auto: Check mode",
                             "The battery mode did not match the requested automatic change. Check the selected mode manually.");
@@ -1072,8 +1141,10 @@ namespace LenovoController
 
             int generation = _reconcileGeneration;
             bool acChanged = _reconcilePendingAcChanged;
+            bool allowProbe = _reconcilePendingAllowProbe || acChanged;
             _reconcilePowerAfterBusy = false;
             _reconcilePendingAcChanged = false;
+            _reconcilePendingAllowProbe = false;
             if (generation != _manualOverrideGeneration ||
                 (!_autoSwitchEnabled && !_batteryOverrideEnabled) ||
                 _acPowerStatusMonitor == null)
@@ -1094,7 +1165,7 @@ namespace LenovoController
                 if (!_acPowerStatusMonitor.TryGetCurrentPowerSnapshot(out snapshot))
                     return;
 
-                EvaluateBatteryAutomationAsync(snapshot, acChanged, generation, acChanged);
+                EvaluateBatteryAutomationAsync(snapshot, acChanged, generation, allowProbe);
             }));
         }
 
@@ -1102,6 +1173,7 @@ namespace LenovoController
         {
             _reconcilePowerAfterBusy = false;
             _reconcilePendingAcChanged = false;
+            _reconcilePendingAllowProbe = false;
             if (_acPowerStatusMonitor != null)
                 _acPowerStatusMonitor.CancelPendingCheckAndRefreshBaseline();
         }

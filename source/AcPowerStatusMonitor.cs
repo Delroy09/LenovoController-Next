@@ -78,7 +78,7 @@ namespace LenovoController
         private HwndSource _source;
         private IntPtr _notificationHandle;
         private IntPtr _batteryPercentNotificationHandle;
-        private DateTime _debounceDeadlineUtc;
+        private long _debounceDeadlineTicks;
         private byte? _lastKnownAcStatus;
         private byte? _lastKnownBatteryPercent;
         private bool _awaitingInitialAcNotification;
@@ -145,7 +145,7 @@ namespace LenovoController
         internal void CancelPendingCheckAndRefreshBaseline()
         {
             _debounceTimer.Stop();
-            _debounceDeadlineUtc = DateTime.MinValue;
+            _debounceDeadlineTicks = 0;
             _pendingResume = false;
             RefreshBaseline();
         }
@@ -305,13 +305,16 @@ namespace LenovoController
 
         private void ScheduleDebounce(int delayMilliseconds)
         {
-            DateTime proposedDeadline = DateTime.UtcNow.AddMilliseconds(delayMilliseconds);
-            if (!_debounceTimer.IsEnabled || proposedDeadline > _debounceDeadlineUtc)
-                _debounceDeadlineUtc = proposedDeadline;
+            long nowTicks = Stopwatch.GetTimestamp();
+            long delayTicks = (long) Math.Round(delayMilliseconds * (Stopwatch.Frequency / 1000.0));
+            long proposedDeadlineTicks = nowTicks + delayTicks;
+            if (!_debounceTimer.IsEnabled || proposedDeadlineTicks > _debounceDeadlineTicks)
+                _debounceDeadlineTicks = proposedDeadlineTicks;
 
-            TimeSpan remaining = _debounceDeadlineUtc - DateTime.UtcNow;
-            _debounceTimer.Interval = remaining > TimeSpan.Zero
-                ? remaining
+            long remainingTicks = _debounceDeadlineTicks - nowTicks;
+            double remainingMs = remainingTicks * 1000.0 / Stopwatch.Frequency;
+            _debounceTimer.Interval = remainingMs >= 1.0
+                ? TimeSpan.FromMilliseconds(remainingMs)
                 : TimeSpan.FromMilliseconds(1);
 
             _debounceTimer.Stop();
@@ -321,7 +324,7 @@ namespace LenovoController
         private void DebounceTimer_Tick(object sender, EventArgs e)
         {
             _debounceTimer.Stop();
-            _debounceDeadlineUtc = DateTime.MinValue;
+            _debounceDeadlineTicks = 0;
 
             bool isResume = _pendingResume;
             _pendingResume = false;

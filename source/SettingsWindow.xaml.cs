@@ -17,6 +17,8 @@ namespace LenovoController
         private bool _isCheckingUpdates;
         private bool _isClosing;
 
+        internal event Action<bool> ForceConservationAbove76Changed;
+
         public SettingsWindow()
         {
             InitializeComponent();
@@ -108,12 +110,13 @@ namespace LenovoController
                 _isSyncingUi = false;
             }
 
-            if (status.IsEnabled && !status.MatchesCurrentExecutable)
+            if (status.IsEnabled &&
+                !status.MatchesCurrentExecutable &&
+                string.IsNullOrEmpty(status.ErrorMessage) &&
+                !string.IsNullOrEmpty(status.RegisteredExePath))
             {
                 txtPathMismatch.Text = "Startup task points to a different folder.";
-                txtPathMismatch.ToolTip = string.IsNullOrEmpty(status.RegisteredExePath)
-                    ? null
-                    : "Current task path: " + status.RegisteredExePath;
+                txtPathMismatch.ToolTip = "Current task path: " + status.RegisteredExePath;
                 pnlPathMismatch.Visibility = Visibility.Visible;
             }
             else
@@ -330,6 +333,10 @@ namespace LenovoController
                 txtBatteryError.Text = string.Empty;
                 txtBatteryError.ToolTip = null;
                 txtBatteryError.Visibility = Visibility.Collapsed;
+
+                Action<bool> handler = ForceConservationAbove76Changed;
+                if (handler != null)
+                    handler(enabled);
             }
             catch (Exception exception)
             {

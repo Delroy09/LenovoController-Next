@@ -58,11 +58,10 @@ namespace LenovoController
                     object value = key.GetValue(OverrideValueName);
                     if (value == null)
                         return false;
-                    if (value is int)
-                        return (int) value != 0;
+                    if (!(value is int))
+                        Trace.TraceWarning("ForceConservationAbove76 registry preference has an unexpected value type.");
 
-                    Trace.TraceWarning("ForceConservationAbove76 registry preference has an unexpected value type.");
-                    return false;
+                    return ResolveOverridePreference(value);
                 }
             }
             catch (Exception exception) when (
