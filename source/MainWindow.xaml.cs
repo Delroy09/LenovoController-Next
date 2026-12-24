@@ -71,6 +71,8 @@ namespace LenovoController
             "to auto-restore Conservation on AC; closing the app leaves Normal active.";
         private const string OverrideActiveToolTip =
             "Battery Override is active above 76% on AC. Disable Override in Settings to select Normal or Rapid Charge.";
+        private const string OverrideLockedModeToolTip =
+            "Locked by Battery Override (>76% on AC). Disable Override in Settings to change.";
 
         protected override void OnSourceInitialized(EventArgs e)
         {
@@ -455,6 +457,8 @@ namespace LenovoController
             {
                 DisableControls(_batteryButtons);
                 chkAutoBatterySwitch.IsEnabled = false;
+                radioNormalCharge.ToolTip = null;
+                radioRapidCharge.ToolTip = null;
                 return;
             }
 
@@ -464,9 +468,13 @@ namespace LenovoController
                 radioConservation.IsEnabled = true;
                 radioNormalCharge.IsEnabled = false;
                 radioRapidCharge.IsEnabled = false;
+                radioNormalCharge.ToolTip = OverrideLockedModeToolTip;
+                radioRapidCharge.ToolTip = OverrideLockedModeToolTip;
                 return;
             }
 
+            radioNormalCharge.ToolTip = null;
+            radioRapidCharge.ToolTip = null;
             SetControlsEnabled(_batteryButtons, true);
         }
 

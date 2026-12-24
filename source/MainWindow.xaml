@@ -35,16 +35,18 @@
                     <RadioButton Margin="0,0,0,5" x:Name="radioNormalCharge" Content="Normal"
                                  HorizontalAlignment="Left" VerticalAlignment="Top" Checked="radioBattery_Checked"
                                  Click="radioBattery_Click"
+                                 ToolTipService.ShowOnDisabled="True"
                                  VerticalContentAlignment="Center" />
                     <RadioButton Margin="0" x:Name="radioRapidCharge" Content="Rapid Charge" HorizontalAlignment="Left"
                                  VerticalAlignment="Top" Checked="radioBattery_Checked"
                                  Click="radioBattery_Click"
+                                 ToolTipService.ShowOnDisabled="True"
                                  VerticalContentAlignment="Center" />
                     <CheckBox Margin="0,8,0,0"
                               x:Name="chkAutoBatterySwitch"
                               Content="Auto-switch on AC"
                               Click="chkAutoBatterySwitch_Click"
-                              ToolTip="Switches Conservation to Normal when unplugged and restores Conservation when plugged back in. Requires LenovoController-Next to remain open; minimized is fine. Closing the app clears auto-restore and leaves Normal active when charging resumes. Manual changes take priority except when Battery Override is active above 76% on AC."
+                              ToolTip="Switches Conservation to Normal on unplug and restores Conservation on AC while open. Manual picks take priority unless Battery Override (&gt;76% on AC) is active."
                               VerticalContentAlignment="Center" />
                     <TextBlock x:Name="txtBatteryAutoStatus"
                                MaxWidth="190"
