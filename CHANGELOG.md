@@ -6,6 +6,24 @@ All notable changes to LenovoController-Next are documented in this file.
 
 ### Added
 
+- Added matching themed `ToolTip` styles to `DarkTheme.xaml` and `LightTheme.xaml` with `260 DIP` max width, wrapped text, rounded corners, and `HasDropShadow="False"` (automatically bypassed in Windows High Contrast).
+- Enabled `ToolTipService.ShowOnDisabled` on the `Normal` and `Rapid Charge` radio buttons and displayed an explanatory lock hint while Battery Override (`>76%` on AC) disables them, clearing the tooltip on all other states.
+- Added [CONTRIBUTING.md](CONTRIBUTING.md) documenting technical rules, zero-NuGet regression test expectations, and contribution licensing/relicensing terms.
+- Updated `README.md` with side-by-side Light and Dark screenshots of the main and Settings windows from `assets/` and refreshed feature documentation.
+
+### Changed
+
+- Shortened the `Auto-switch on AC` tooltip copy in `MainWindow.xaml` to concisely note the Battery Override (`>76%` on AC) exception.
+- Updated `LICENSE` to a dual-notice structure licensing `LenovoController-Next` additions, modifications, and combined releases under **PolyForm Noncommercial License 1.0.0** while preserving ViRb3's original **MIT License** verbatim for the upstream `ViRb3/LenovoController` base.
+
+### Fixed
+
+- Fixed long single-line tooltips overflowing horizontally across the window by wrapping tooltip content through the app-level themed `ToolTip` style.
+
+## [1.1.10]
+
+### Added
+
 - Expanded regression test coverage for battery automation boundaries, invalid percentages, release URL whitespace/newline rejection, and startup path normalization edge cases.
 
 ### Changed
