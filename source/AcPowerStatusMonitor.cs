@@ -84,6 +84,11 @@ namespace LenovoController
 
         internal event EventHandler<PowerSnapshotChangedEventArgs> PowerSnapshotChanged;
 
+        internal bool IsRunning
+        {
+            get { return _source != null; }
+        }
+
         internal void Start(IntPtr windowHandle)
         {
             if (_isDisposed)
@@ -131,27 +136,15 @@ namespace LenovoController
             }
         }
 
-        internal void CancelPendingCheckAndRefreshBaseline()
+        internal void Stop()
         {
             _debounceTimer.Stop();
             _debounceDeadlineTicks = 0;
             _pendingResume = false;
-            RefreshBaseline();
-        }
-
-        internal bool TryGetCurrentPowerSnapshot(out PowerSnapshot snapshot)
-        {
-            return TryReadPowerSnapshot(out snapshot);
-        }
-
-        public void Dispose()
-        {
-            if (_isDisposed)
-                return;
-
-            _isDisposed = true;
-            _debounceTimer.Stop();
-            _debounceTimer.Tick -= DebounceTimer_Tick;
+            _awaitingInitialAcNotification = false;
+            _awaitingInitialBatteryPercentNotification = false;
+            _lastKnownAcStatus = null;
+            _lastKnownBatteryPercent = null;
 
             if (_notificationHandle != IntPtr.Zero)
             {
@@ -182,6 +175,30 @@ namespace LenovoController
                 _source.RemoveHook(WindowProc);
                 _source = null;
             }
+        }
+
+        internal void CancelPendingCheckAndRefreshBaseline()
+        {
+            _debounceTimer.Stop();
+            _debounceDeadlineTicks = 0;
+            _pendingResume = false;
+            if (_source != null)
+                RefreshBaseline();
+        }
+
+        internal bool TryGetCurrentPowerSnapshot(out PowerSnapshot snapshot)
+        {
+            return TryReadPowerSnapshot(out snapshot);
+        }
+
+        public void Dispose()
+        {
+            if (_isDisposed)
+                return;
+
+            _isDisposed = true;
+            _debounceTimer.Tick -= DebounceTimer_Tick;
+            Stop();
         }
 
         private static bool TryReadPowerSnapshot(out PowerSnapshot snapshot)
@@ -219,7 +236,7 @@ namespace LenovoController
             IntPtr lParam,
             ref bool handled)
         {
-            if (_isDisposed || message != WmPowerBroadcast)
+            if (_isDisposed || _source == null || message != WmPowerBroadcast)
                 return IntPtr.Zero;
 
             int powerEvent = unchecked((int) wParam.ToInt64());
@@ -304,6 +321,9 @@ namespace LenovoController
 
             bool isResume = _pendingResume;
             _pendingResume = false;
+
+            if (_isDisposed || _source == null)
+                return;
 
             PowerSnapshot snapshot;
             if (!TryReadPowerSnapshot(out snapshot))

@@ -80,50 +80,61 @@ namespace LenovoController
             ThemeManager.SetWindowCloak(this, true);
             ThemeManager.ApplyWindowTitleBarTheme(this);
 
-            _windowSizingHwndSource = HwndSource.FromHwnd(
-                new WindowInteropHelper(this).Handle);
+            IntPtr windowHandle = new WindowInteropHelper(this).Handle;
+            _windowSizingHwndSource = HwndSource.FromHwnd(windowHandle);
             if (_windowSizingHwndSource != null)
                 _windowSizingHwndSource.AddHook(WindowSizingWindowProc);
 
             _acPowerStatusMonitor = new AcPowerStatusMonitor(Dispatcher);
             _acPowerStatusMonitor.PowerSnapshotChanged += AcPowerStatusMonitor_PowerSnapshotChanged;
-            try
+            _powerMonitoringAvailable = windowHandle != IntPtr.Zero && _windowSizingHwndSource != null;
+            if (!_powerMonitoringAvailable)
             {
-                _acPowerStatusMonitor.Start(new System.Windows.Interop.WindowInteropHelper(this).Handle);
-                _powerMonitoringAvailable = true;
-                UpdateOverrideLockFromCurrentSnapshot(_lastKnownBatteryState);
-
-                Dispatcher.BeginInvoke(
-                    DispatcherPriority.Background,
-                    new Action(() =>
-                    {
-                        if (_isClosing || !_powerMonitoringAvailable || _acPowerStatusMonitor == null)
-                            return;
-
-                        if (!_batteryOverrideEnabled && _batteryFeatureAvailable)
-                            return;
-
-                        PowerSnapshot snapshot;
-                        if (_acPowerStatusMonitor.TryGetCurrentPowerSnapshot(out snapshot))
-                        {
-                            EvaluateBatteryAutomationAsync(
-                                snapshot,
-                                false,
-                                _manualOverrideGeneration,
-                                true);
-                        }
-                    }));
-            }
-            catch (Exception exception)
-            {
-                Trace.TraceError("Could not start AC power monitoring: {0}", exception);
-                _powerMonitoringAvailable = false;
                 _autoSwitchEnabled = false;
                 _isOverrideLockActive = false;
                 chkAutoBatterySwitch.IsChecked = false;
                 ApplyBatteryButtonsEnabledState();
-                SetStatusMessage("Auto-switch unavailable", exception.Message);
+                SetStatusMessage("Auto-switch unavailable", "Could not attach to the window message source.");
+                return;
             }
+
+            if (!SyncPowerMonitoringState())
+                return;
+
+            if (_batteryOverrideEnabled)
+            {
+                UpdateOverrideLockFromCurrentSnapshot(_lastKnownBatteryState);
+            }
+            else
+            {
+                _isOverrideLockActive = false;
+                ApplyBatteryButtonsEnabledState();
+                UpdateAutoStatus();
+            }
+
+            Dispatcher.BeginInvoke(
+                DispatcherPriority.Background,
+                new Action(() =>
+                {
+                    if (_isClosing || !_powerMonitoringAvailable || _acPowerStatusMonitor == null)
+                        return;
+
+                    if (!_batteryOverrideEnabled && _batteryFeatureAvailable)
+                        return;
+
+                    if (!_autoSwitchEnabled && !_batteryOverrideEnabled)
+                        return;
+
+                    PowerSnapshot snapshot;
+                    if (_acPowerStatusMonitor.TryGetCurrentPowerSnapshot(out snapshot))
+                    {
+                        EvaluateBatteryAutomationAsync(
+                            snapshot,
+                            false,
+                            _manualOverrideGeneration,
+                            true);
+                    }
+                }));
         }
 
         protected override void OnContentRendered(EventArgs e)
@@ -634,6 +645,43 @@ namespace LenovoController
             ScheduleWindowSizeResync();
         }
 
+        private bool SyncPowerMonitoringState()
+        {
+            if (_isClosing || _acPowerStatusMonitor == null)
+                return false;
+
+            bool shouldMonitor = _autoSwitchEnabled || _batteryOverrideEnabled;
+            if (!shouldMonitor)
+            {
+                _acPowerStatusMonitor.Stop();
+                return true;
+            }
+
+            if (!_powerMonitoringAvailable)
+                return false;
+
+            if (_acPowerStatusMonitor.IsRunning)
+                return true;
+
+            try
+            {
+                IntPtr windowHandle = new WindowInteropHelper(this).Handle;
+                _acPowerStatusMonitor.Start(windowHandle);
+                return true;
+            }
+            catch (Exception exception)
+            {
+                Trace.TraceError("Could not start AC power monitoring: {0}", exception);
+                _powerMonitoringAvailable = false;
+                _autoSwitchEnabled = false;
+                _isOverrideLockActive = false;
+                chkAutoBatterySwitch.IsChecked = false;
+                ApplyBatteryButtonsEnabledState();
+                SetStatusMessage("Auto-switch unavailable", exception.Message);
+                return false;
+            }
+        }
+
         private void btnSettings_Click(object sender, RoutedEventArgs e)
         {
             _isSettingsDialogOpen = true;
@@ -668,25 +716,29 @@ namespace LenovoController
                 if (!_batteryOverrideEnabled)
                 {
                     _isOverrideLockActive = false;
+                    SyncPowerMonitoringState();
                     ApplyBatteryButtonsEnabledState();
                     UpdateAutoStatus();
                 }
-                else if (_isAutomationBusy)
+                else if (SyncPowerMonitoringState())
                 {
-                    _reconcilePowerAfterBusy = true;
-                    _reconcilePendingAllowProbe = true;
-                    _reconcileGeneration = _manualOverrideGeneration;
-                }
-                else if (_powerMonitoringAvailable && _acPowerStatusMonitor != null)
-                {
-                    PowerSnapshot snapshot;
-                    if (_acPowerStatusMonitor.TryGetCurrentPowerSnapshot(out snapshot))
+                    if (_isAutomationBusy)
                     {
-                        EvaluateBatteryAutomationAsync(
-                            snapshot,
-                            false,
-                            _manualOverrideGeneration,
-                            true);
+                        _reconcilePowerAfterBusy = true;
+                        _reconcilePendingAllowProbe = true;
+                        _reconcileGeneration = _manualOverrideGeneration;
+                    }
+                    else if (_powerMonitoringAvailable && _acPowerStatusMonitor != null)
+                    {
+                        PowerSnapshot snapshot;
+                        if (_acPowerStatusMonitor.TryGetCurrentPowerSnapshot(out snapshot))
+                        {
+                            EvaluateBatteryAutomationAsync(
+                                snapshot,
+                                false,
+                                _manualOverrideGeneration,
+                                true);
+                        }
                     }
                 }
             }
@@ -778,6 +830,9 @@ namespace LenovoController
             _autoRestorePending = false;
             ClearStatusMessage();
             CancelPendingPowerReconciliation();
+
+            if (!SyncPowerMonitoringState())
+                return;
 
             try
             {
