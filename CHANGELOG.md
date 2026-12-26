@@ -4,66 +4,83 @@ All notable changes to LenovoController-Next are documented in this file.
 
 ## [Unreleased]
 
+### Changed
+
+- Lowered idle memory, thread, and handle usage by switching WPF to software rendering (`RenderMode.SoftwareOnly`) before any window is created, avoiding Direct3D/GPU driver initialization while preserving ClearType, Per-Monitor V2 DPI, native DWM title bars, and Windows High Contrast support.
+- Paused background AC and battery-percentage power-event monitoring (`RegisterPowerSettingNotification` and its window message hook) whenever both **Auto-switch on AC** and **Force Conservation above 76% on AC** are turned off, resuming with a fresh baseline as soon as either feature is enabled.
+- Reorganized `README.md` with badges, a 3-step Quick Start guide (including the `Program Files` recommendation for elevated logon tasks), clearer plain-English feature bullets, and a collapsible technical overview.
+- Polished `CHANGELOG.md` entries from `1.1.8` onward to lead with user-visible impact followed by concise technical context.
+
+## [1.1.11]
+
 ### Added
 
-- Added matching themed `ToolTip` styles to `DarkTheme.xaml` and `LightTheme.xaml` with `260 DIP` max width, wrapped text, rounded corners, and `HasDropShadow="False"` (automatically bypassed in Windows High Contrast).
-- Enabled `ToolTipService.ShowOnDisabled` on the `Normal` and `Rapid Charge` radio buttons and displayed an explanatory lock hint while Battery Override (`>76%` on AC) disables them, clearing the tooltip on all other states.
-- Added [CONTRIBUTING.md](CONTRIBUTING.md) documenting technical rules, zero-NuGet regression test expectations, and contribution licensing/relicensing terms.
-- Updated `README.md` with side-by-side Light and Dark screenshots of the main and Settings windows from `assets/` and refreshed feature documentation.
+- Styled tooltips to match the active Light or Dark theme with wrapped text (`260 DIP` max width), rounded corners, and no drop shadow (matching `ComboBox` popup colors and automatically bypassed in Windows High Contrast).
+- Added hover explanations to disabled `Normal` and `Rapid Charge` radio buttons explaining when **Force Conservation above 76% on AC** locks them (`ToolTipService.ShowOnDisabled`), clearing the tooltip whenever unlocked or unavailable.
+- Added [CONTRIBUTING.md](CONTRIBUTING.md) outlining technical rules, side-effect-free test requirements, and PolyForm Noncommercial 1.0.0 plus future OSI relicensing terms for pull requests.
+- Embedded side-by-side Light and Dark screenshots of the main and Settings windows in `README.md` (replacing legacy images under `assets/`).
 
 ### Changed
 
-- Shortened the `Auto-switch on AC` tooltip copy in `MainWindow.xaml` to concisely note the Battery Override (`>76%` on AC) exception.
-- Updated `LICENSE` to a dual-notice structure licensing `LenovoController-Next` additions, modifications, and combined releases under **PolyForm Noncommercial License 1.0.0** while preserving ViRb3's original **MIT License** verbatim for the upstream `ViRb3/LenovoController` base.
+- Shortened the **Auto-switch on AC** tooltip to clearly mention that **Force Conservation above 76% on AC** takes precedence above 76% on AC.
+- Updated `LICENSE` to a dual-notice file covering `LenovoController-Next` additions, modifications, and combined releases under **PolyForm Noncommercial License 1.0.0** while keeping ViRb3's original **MIT License** verbatim for the upstream `ViRb3/LenovoController` base.
 
 ### Fixed
 
-- Fixed long single-line tooltips overflowing horizontally across the window by wrapping tooltip content through the app-level themed `ToolTip` style.
+- Fixed long single-line tooltips stretching horizontally across the window by wrapping tooltip text through the application-level `ToolTip` template.
 
 ## [1.1.10]
 
 ### Added
 
-- Expanded regression test coverage for battery automation boundaries, invalid percentages, release URL whitespace/newline rejection, and startup path normalization edge cases.
+- Expanded automated regression tests to cover battery automation edge cases (already-Conservation replugs, non-Conservation unplugs, offline ticks without AC changes, invalid percentages, and `100%` upper boundary), release URL whitespace/newline rejection, and startup path normalization fallbacks.
 
 ### Changed
 
-- Consolidated the `Auto-switch on AC` tooltip to a single XAML definition and noted that **Force Conservation above 76% on AC** takes precedence over manual selection above 76% on AC.
-- Trimmed the `Force Conservation above 76% on AC` tooltip and subtext in Settings to avoid repeating the same wording verbatim while keeping the `77-100%` range and lock behavior clear.
-- Routed `ForceConservationAbove76` registry parsing through the shared policy helper so regression tests cover the live parsing path.
+- Kept a single **Auto-switch on AC** tooltip definition in XAML and clarified that **Force Conservation above 76% on AC** takes precedence over manual selection above 76% on AC.
+- Removed repetitive phrasing between the **Force Conservation above 76% on AC** tooltip and visible subtext in Settings while keeping the `77-100%` range and lock behavior clear.
+- Unified `ForceConservationAbove76` registry parsing behind the shared policy helper so unit tests exercise the same parsing logic used at runtime.
 
 ### Fixed
 
-- Preserved queued AC transition edges and cold-boot/resume battery probe permissions when settings or power notifications arrive during an in-flight battery automation cycle.
-- Allowed cold-boot and resume battery probes to recover `EnergyDrv` availability while on AC even when **Force Conservation above 76% on AC** is disabled, and cleared the stale unavailable status message on recovery.
-- Suppressed stale cached Battery Override enforcement while Settings is open after toggling **Force Conservation above 76% on AC**, keeping hardware mode writes and control lock updates deferred until Settings closes.
-- Switched power-event debounce deadlines to monotonic `Stopwatch` ticks so backward system-clock adjustments on resume cannot stall power notifications.
-- Guarded the startup task path-mismatch warning in Settings so Task Scheduler XML parse failures no longer display the moved-folder banner.
+- Prevented queued AC plug/unplug events and cold-boot/resume battery probe requests from being dropped when Settings or power notifications arrive during an active battery mode transition.
+- Enabled cold-boot and resume recovery of delayed `EnergyDrv` access while on AC even when **Force Conservation above 76% on AC** is disabled, clearing the stale unavailable status message once hardware responds.
+- Prevented stale cached Battery Override enforcement while Settings is open after toggling **Force Conservation above 76% on AC**, keeping hardware mode writes and button lock updates deferred until Settings closes.
+- Switched power-event debounce timers to monotonic `Stopwatch` ticks so backward system-clock adjustments after sleep/resume cannot stall power detection.
+- Fixed Settings showing the "different folder" startup-task warning when the Task Scheduler XML simply failed to parse.
 
 ### Removed
 
-- Removed unused `AcPowerStatusChangedEventArgs`, `StatusChanged`, and `TryGetCurrentStatus` members from `AcPowerStatusMonitor`.
-- Removed the unused `StartupTaskStatus.RawDelay` property and duplicate `xmlns:local` declarations in `App.xaml` and `MainWindow.xaml`.
+- Removed unused legacy power-status event/helper members from `AcPowerStatusMonitor` (`AcPowerStatusChangedEventArgs`, `StatusChanged`, and `TryGetCurrentStatus`).
+- Removed the unused `StartupTaskStatus.RawDelay` property and unused `xmlns:local` declarations from `App.xaml` and `MainWindow.xaml`.
 
 ## [1.1.9]
 
 ### Added
 
-- Extended `AcPowerStatusMonitor` with zero-polling `GUID_BATTERY_PERCENTAGE_REMAINING` and `PBT_APMRESUMESUSPEND` monitoring, independent initial-notification guards, `PowerSnapshot`, and a coalesced `PowerSnapshotChanged` event.
-- Added opt-in **Force Conservation above 76% on AC** (`ForceConservationAbove76`, `REG_DWORD`, independent of **Auto-switch on AC**) in Settings, locking `Normal` and `Rapid Charge` only while active in `Conservation` with a write-failure latch, read-only `Refresh()`, and serialized automation coordination.
-- Added 11 deterministic battery automation state-matrix regression tests (`tests/BatteryAutomationPolicyTests.cs`) to the zero-NuGet CI test runner.
+- Added opt-in **Force Conservation above 76% on AC** in Settings (`ForceConservationAbove76` `REG_DWORD`, independent of **Auto-switch on AC**), switching to `Conservation` above 76% on AC and locking `Normal` and `Rapid Charge` only while active, with a write-failure latch, read-only `Refresh()`, and serialized automation coordination.
+- Extended power monitoring with zero-polling battery-percentage (`GUID_BATTERY_PERCENTAGE_REMAINING`) and wake (`PBT_APMRESUMESUSPEND`) notifications, independent initial-notification guards, and a coalesced `PowerSnapshotChanged` event.
+- Added 11 deterministic battery automation policy regression tests (`tests/BatteryAutomationPolicyTests.cs`) to the CI test runner.
 
 ### Changed
 
-- Made `EnergyDrv` feature initialization lazy and cold-boot safe in `MainWindow` so a delayed driver at logon never crashes startup.
+- Made `EnergyDrv` feature initialization lazy and cold-boot safe so a delayed driver at logon disables the affected controls cleanly instead of crashing startup.
 
 ## [1.1.8]
 
-- Hardened cold-launch dark-mode flicker across `MainWindow`, `SettingsWindow`, and `UpdateDialog` by handling `WM_ERASEBKGND` with cached theme-matched GDI brushes (High Contrast bypassed) and deferring uncloaking to the first `CompositionTarget.Rendering` tick plus local `DwmFlush()` with a `250 ms` fallback timer.
-- Added matching non-editable `ComboBox` and `ComboBoxItem` styles to `DarkTheme.xaml` and `LightTheme.xaml` with flat themed popups (no Aero drop-shadow bleed and no global `SystemColors` overrides).
-- Added native Task Scheduler startup delay (`None`, `10s`, `15s`, `30s`, `60s`, plus preservation of custom externally edited delays and path-mismatch protection) via `<Delay>` after `<UserId>` inside `<LogonTrigger>`.
-- Replaced the weekly update checkbox with an **Update frequency** dropdown (`Off (Manual only)`, `Daily`, `Weekly`) backed by `UpdateCheckFrequency` (`REG_DWORD`) with non-destructive legacy `CheckUpdatesOnStartup` migration and rollback mirroring.
-- Added a zero-NuGet `net48` regression test runner (`tests/LenovoController.Tests.csproj`) covering Task Scheduler XML generation/parsing and `UpdateChecker` scheduling/URL validation as a CI gate before release packaging.
+### Added
+
+- Added matching themed `ComboBox` and `ComboBoxItem` styles to Light and Dark themes with flat popups (eliminating Aero drop-shadow bleed without overriding `SystemColors`).
+- Added configurable native Task Scheduler startup delay (`None`, `10s`, `15s`, `30s`, `60s`, plus preservation of custom externally edited delays and path-mismatch protection) via `<Delay>` after `<UserId>` inside `<LogonTrigger>`.
+- Added a zero-NuGet `net48` regression test runner (`tests/LenovoController.Tests.csproj`) covering Task Scheduler XML and update checker logic as a CI gate before release packaging.
+
+### Changed
+
+- Replaced the weekly update checkbox with an **Update frequency** dropdown (`Off (Manual only)`, `Daily`, `Weekly`) stored in `UpdateCheckFrequency` (`REG_DWORD`) with non-destructive legacy `CheckUpdatesOnStartup` migration and rollback mirroring.
+
+### Fixed
+
+- Further eliminated cold-launch dark-mode flicker across the main window, Settings, and update dialog using cached theme-matched `WM_ERASEBKGND` GDI brushes (High Contrast bypassed) and `CompositionTarget.Rendering` uncloaking with local `DwmFlush()` and a `250 ms` fallback timer.
 
 ## [1.1.7]
 
